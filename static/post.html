@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>글 상세</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav><a href="/">홈</a><a href="posts.html">글</a><a href="write.html">글쓰기</a><a href="ask.html">저에 대해 물어보세요</a></nav>
+  <main>
+    <article id="post"></article>
+    <button id="summarize" class="secondary">AI 요약</button>
+    <div id="summary"></div>
+
+    <h2>댓글</h2>
+    <div id="comments"></div>
+    <form id="comment-form">
+      <label for="c-author">작성자</label><input id="c-author" required maxlength="50">
+      <label for="c-body">댓글</label><textarea id="c-body" required maxlength="5000" style="min-height:5rem"></textarea>
+      <button type="submit">댓글 작성</button>
+      <div id="c-msg"></div>
+    </form>
+  </main>
+  <script src="common.js"></script>
+  <script>
+    const id = new URLSearchParams(location.search).get("id");
+    const $ = (x) => document.getElementById(x);
+
+    function renderComments(comments) {
+      $("comments").replaceChildren(...(comments.length ? comments.map((c) => el("div", { className: "comment" },
+        el("strong", { textContent: c.author }), " ", el("span", { className: "muted", textContent: fmtDate(c.created_at) }),
+        el("div", { className: "body", style: "padding:.4rem;border:0", textContent: c.body })))
+        : [el("p", { className: "muted", textContent: "아직 댓글이 없습니다" })]));
+    }
+
+    api(`/api/posts/${encodeURIComponent(id)}`).then((p) => {
+      document.title = p.title;
+      $("post").replaceChildren(
+        el("h1", { textContent: p.title }),
+        el("p", { className: "muted" }, `${p.author} · ${fmtDate(p.created_at)} `, tagList(p.tags)),
+        el("div", { className: "body", textContent: p.body }));
+      renderComments(p.comments);
+    }).catch((e) => showError($("post"), e));
+
+    $("summarize").onclick = async (ev) => {
+      ev.target.disabled = true;
+      $("summary").replaceChildren(el("p", { className: "muted", textContent: "요약 중..." }));
+      try {
+        const r = await api(`/api/posts/${encodeURIComponent(id)}/summary`, {});
+        $("summary").replaceChildren(el("div", { className: "answer", textContent: r.summary }));
+      } catch (e) { showError($("summary"), e); }
+      ev.target.disabled = false;
+    };
+
+    $("comment-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      try {
+        await api(`/api/posts/${encodeURIComponent(id)}/comments`, { author: $("c-author").value, body: $("c-body").value });
+        $("c-body").value = "";
+        $("c-msg").replaceChildren();
+        renderComments((await api(`/api/posts/${encodeURIComponent(id)}`)).comments);
+      } catch (e) { showError($("c-msg"), e); }
+    };
+  </script>
+</body>
+</html>

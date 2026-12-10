@@ -1,0 +1,102 @@
+# 설계: AI 프로필 사이트 (AI 게시판 도우미 과제)
+
+## 한 줄 컨셉
+내 프로필 사이트 + 내가 쓴 글(TIL/회고/풀이) 게시판. 방문자가 "저에 대해 물어보세요"에 질문하면
+AI가 **내 글을 근거로** 답한다. 겉은 프로필 사이트, 속은 과제의 게시판 요건을 그대로 충족한다.
+
+## 역할 분담
+| 영역 | 담당 | 위치 |
+|---|---|---|
+| 게시판 CRUD, DB, seed 로더, 화면 | 뼈대 완성 | `app.py`, `db.py`, `seed.py`, `static/` |
+| RAG | **직접 구현** | `ai/rag.py` |
+| MCP tools (+ MCP 서버) | **직접 구현** | `ai/mcp_tools.py`, (`mcp_server.py` 새로 만들기) |
+| Agent | **직접 구현** | `ai/agent.py` |
+| seed 글 30개 | **직접 작성** (실제 공부한 내용) | `seed/posts.json` |
+
+AI 함수는 지금 `NotImplementedError`를 던진다. Flask가 이를 **501**로 바꿔 화면에
+"아직 구현 안 됨"이 뜬다. 함수 하나씩 구현할 때마다 화면이 하나씩 살아난다.
+
+## 구조
+```
+브라우저 (static/*.html + common.js, fetch)
+   │
+   ▼
+Flask app.py ──── db.py ──── SQLite (board.db)
+   │                  ▲
+   ├─ /api/rag/ask ──► ai/rag.py ───────┤  (임베딩/벡터 저장소는 자유 선택)
+   ├─ /api/agent/run ► ai/agent.py ─┬─► ai/mcp_tools.py ──┤
+   │                                └─► ai/rag.py
+   └─ /api/posts/<id>/summary ► ai/mcp_tools.summarize_thread
+
+(선택) mcp_server.py ── FastMCP로 ai/mcp_tools.py 함수를 tool로 노출 ── MCP 클라이언트/Inspector
+```
+`db.py`의 함수는 Flask 없이 `sqlite3` 연결만 받는다. 그래서 MCP 서버처럼 별도 프로세스에서도
+`db.connect()`로 같은 함수를 재사용할 수 있다.
+
+## 화면
+| 경로 | 화면 | 과제 요건 |
+|---|---|---|
+| `/` | 프로필 홈 (소개, 스택, 프로젝트) | 추가 |
+| `/posts.html` | 글 목록: 제목·작성자·태그·작성일 | 게시글 목록 |
+| `/post.html?id=N` | 본문, 댓글, 댓글 작성, AI 요약 버튼 | 게시글 상세 |
+| `/write.html` | 제목·본문·태그 입력, **AI로 점검** 버튼, 저장 | 게시글 작성 + 통합 시나리오 |
+| `/ask.html` | 질문 입력 → 답변 + 참고 글 (RAG / Agent 선택) | AI 도우미 |
+
+## 데이터 모델 (SQLite)
+```sql
+posts(id, title, body, author, tags /* JSON 배열 문자열 */, created_at)
+comments(id, post_id → posts.id, author, body, created_at)
+```
+태그는 단순화를 위해 JSON 문자열로 저장한다. 태그 통계(주간 리포트)가 필요해지면 `post_tags` 테이블로 분리한다.
+
+추가로 만들면 좋은 테이블 (직접 구현 영역):
+- `tool_logs(id, tool, input_json, ok, output_or_error, ms, created_at)`: MCP 호출 로그
+- `agent_runs(id, message, steps_json, tools_used, final_answer, created_at)`: Agent 실행 로그
+- 파일(`logs/*.jsonl`)로 남겨도 된다.
+
+## API 계약
+게시판 API (구현 완료)
+| Method | Path | 요청 | 응답 |
+|---|---|---|---|
+| GET | `/api/posts` | – | `[{id,title,author,tags,created_at,comment_count}]` |
+| GET | `/api/posts/<id>` | – | `{id,title,body,author,tags,created_at,comments:[{id,author,body,created_at}]}` / 404 |
+| POST | `/api/posts` | `{title,body,author,tags:[str]}` | 201 + 생성된 글 / 400 |
+| POST | `/api/posts/<id>/comments` | `{author,body}` | 201 + 댓글 / 400 / 404 |
+
+AI API (라우트는 완료, 안쪽 함수가 직접 구현할 부분)
+| Method | Path | 요청 | 응답 (프론트가 기대하는 모양) |
+|---|---|---|---|
+| POST | `/api/rag/ask` | `{question}` | `{answer, sources:[{id,title}]}` |
+| POST | `/api/agent/run` | `{message, draft?:{title,body,tags}}` | `{answer, tools_used:[str], sources:[{id,title}], suggestion?:{title,tags,duplicate}}` |
+| POST | `/api/posts/<id>/summary` | – | `{summary}` |
+
+오류는 항상 `{error: "..."}` 형식이다. 400은 입력 오류, 404는 글 없음, 501은 미구현.
+응답 모양을 바꾸면 `static/` 화면도 같이 고쳐야 한다.
+
+## AI 구현 가이드 (직접 할 부분, 추천 순서)
+**Day 2: LLM 연결과 문서 변환** (`ai/rag.py`)
+1. LLM 호출 함수 하나 만들기 (OpenAI 등, 키는 `.env`)
+2. `build_documents(posts)`: 제목+본문+태그+댓글 → 문서
+3. `chunk(text)`: 길이 기준 분할 + overlap
+
+**Day 3: RAG**
+4. `embed()` → 벡터 저장 (Chroma/FAISS/numpy 코사인 중 택1)
+5. `search(question, k)`: top-k + **유사도 임계값** (넘는 게 없으면 "근거 부족")
+6. `ask(question)`: context 구성 → LLM → `{answer, sources}`
+7. 글이 새로 써지면 인덱스를 갱신하는 시점을 정하기 (요청마다 재빌드 / 저장 시 추가)
+
+**Day 4: MCP** (`ai/mcp_tools.py`)
+8. tool 3개 이상: `search_posts`, `get_post`, `detect_duplicate` 추천 (+ `suggest_tags`, `summarize_thread`)
+9. 각 tool에 입력 검증 → 실패 시 `{ok:false, error}`, 성공 시 `{ok:true, data}`, 호출 로그
+10. (선택) `mcp_server.py`: `mcp` 패키지의 FastMCP로 같은 함수를 tool로 노출하고 MCP Inspector로 확인
+
+**Day 5: Agent** (`ai/agent.py`)
+11. 요청 유형 분류 (최소 4개: 질문 답변 / 중복 확인 / 글쓰기 보조 / 댓글 요약 …)
+12. 루프: LLM이 tool 선택 → 실행 → 결과 관찰. `MAX_STEPS`, 같은 tool+같은 입력 반복 금지
+13. tool 실패 이유를 최종 답변에 포함하고, `tools_used`를 반환하고, 실행 로그를 저장
+14. 통합 시나리오: `write.html`의 "AI로 점검" → `draft`를 받아 중복 판단 / 관련 글 / 개선 제목 / 추천 태그
+
+## 결정해 둔 것 / 미룬 것
+- 로그인 없음. 작성자는 자유 문자열 (과제 범위 밖).
+- 프레임워크 없는 HTML+JS. 사용자 입력은 `textContent`로만 넣어서 XSS를 막는다.
+- 페이지네이션, 검색 UI, 글 수정/삭제는 뺐다. 필요하면 추가한다.

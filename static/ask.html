@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>저에 대해 물어보세요</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav><a href="/">홈</a><a href="posts.html">글</a><a href="write.html">글쓰기</a><a href="ask.html">저에 대해 물어보세요</a></nav>
+  <main>
+    <h1>저에 대해 물어보세요</h1>
+    <p class="muted">제가 쓴 글을 근거로 AI가 답합니다. 예: "운영체제는 어디까지 공부했어요?", "이번 주 많이 쓴 주제는?"</p>
+    <form id="form">
+      <label for="q">질문</label><textarea id="q" required maxlength="1000" style="min-height:5rem"></textarea>
+      <button type="submit" data-mode="rag">RAG로 질문</button>
+      <button type="submit" data-mode="agent" class="secondary">Agent 실행</button>
+    </form>
+    <section id="ai"></section>
+  </main>
+  <script src="common.js"></script>
+  <script>
+    const $ = (x) => document.getElementById(x);
+    $("form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const agent = ev.submitter?.dataset.mode === "agent";
+      const buttons = $("form").querySelectorAll("button");
+      buttons.forEach((b) => (b.disabled = true));
+      $("ai").replaceChildren(el("p", { className: "muted", textContent: "답변 생성 중..." }));
+      try {
+        const q = $("q").value;
+        renderAI($("ai"), agent ? await api("/api/agent/run", { message: q }) : await api("/api/rag/ask", { question: q }));
+      } catch (e) { showError($("ai"), e); }
+      buttons.forEach((b) => (b.disabled = false));
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>글 목록</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav><a href="/">홈</a><a href="posts.html">글</a><a href="write.html">글쓰기</a><a href="ask.html">저에 대해 물어보세요</a></nav>
+  <main>
+    <h1>글 목록</h1>
+    <table>
+      <thead><tr><th>제목</th><th>작성자</th><th>태그</th><th>작성일</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div id="msg"></div>
+  </main>
+  <script src="common.js"></script>
+  <script>
+    api("/api/posts").then((posts) => {
+      if (!posts.length) document.getElementById("msg").append(el("p", { className: "muted", textContent: "글이 없습니다. python seed.py 로 seed 데이터를 넣어 주세요." }));
+      document.getElementById("rows").replaceChildren(...posts.map((p) => el("tr", {},
+        el("td", {}, postLink(p), p.comment_count ? el("span", { className: "muted", textContent: ` [${p.comment_count}]` }) : null),
+        el("td", { textContent: p.author }),
+        el("td", {}, tagList(p.tags)),
+        el("td", { textContent: fmtDate(p.created_at) }))));
+    }).catch((e) => showError(document.getElementById("msg"), e));
+  </script>
+</body>
+</html>

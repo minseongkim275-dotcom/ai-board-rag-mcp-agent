@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>글쓰기</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav><a href="/">홈</a><a href="posts.html">글</a><a href="write.html">글쓰기</a><a href="ask.html">저에 대해 물어보세요</a></nav>
+  <main>
+    <h1>글쓰기</h1>
+    <form id="form">
+      <label for="title">제목</label><input id="title" required maxlength="200">
+      <label for="body">본문</label><textarea id="body" required maxlength="20000"></textarea>
+      <label for="tags">태그 (쉼표로 구분)</label><input id="tags" placeholder="OS, 스레드, 문맥교환">
+      <label for="author">작성자</label><input id="author" required maxlength="50" value="me">
+      <button type="button" id="check" class="secondary">AI로 점검</button>
+      <button type="submit">저장</button>
+    </form>
+    <div id="msg"></div>
+    <section id="ai"></section>
+  </main>
+  <script src="common.js"></script>
+  <script>
+    const $ = (x) => document.getElementById(x);
+    const draft = () => ({
+      title: $("title").value,
+      body: $("body").value,
+      tags: $("tags").value.split(",").map((t) => t.trim()).filter(Boolean),
+    });
+
+    // 통합 시나리오: 초안을 Agent에 보내 중복 여부, 추천 제목/태그, 참고 글을 받는다
+    $("check").onclick = async (ev) => {
+      ev.target.disabled = true;
+      $("ai").replaceChildren(el("p", { className: "muted", textContent: "Agent 실행 중..." }));
+      try {
+        renderAI($("ai"), await api("/api/agent/run", { message: "이 초안을 게시판에 올려도 될까? 중복 여부와 제목, 태그를 점검해줘", draft: draft() }));
+      } catch (e) { showError($("ai"), e); }
+      ev.target.disabled = false;
+    };
+
+    $("form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      try {
+        const p = await api("/api/posts", { ...draft(), author: $("author").value });
+        location.href = `post.html?id=${p.id}`;
+      } catch (e) { showError($("msg"), e); }
+    };
+  </script>
+</body>
+</html>
