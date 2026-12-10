@@ -1,5 +1,9 @@
+import json
+
 import pytest
 
+import seed
+from ai import agent
 from app import create_app
 
 
@@ -29,15 +33,52 @@ def test_create_list_detail_comment(client):
     assert detail["comments"][0]["body"] == "좋아요"
 
 
-@pytest.mark.parametrize("over", [{"title": ""}, {"body": "   "}, {"author": 3}, {"tags": "OS"}, {"title": "x" * 201}])
+@pytest.mark.parametrize("over", [{"title": ""}, {"body": "   "}, {"author": 3}, {"tags": "OS"}, {"tags": ["x" * 31]}, {"title": "x" * 201}])
 def test_create_validation(client, over):
     r = make_post(client, **over)
     assert r.status_code == 400 and "error" in r.get_json()
 
 
+@pytest.mark.parametrize("path", ["/api/posts", "/api/posts/1/comments", "/api/rag/ask", "/api/agent/run"])
+def test_non_object_json_body_is_400(client, path):
+    for body in ([1], "x", 3):
+        r = client.post(path, json=body)
+        assert r.status_code == 400 and "error" in r.get_json()
+
+
 def test_not_found(client):
     assert client.get("/api/posts/999").status_code == 404
     assert client.post("/api/posts/999/comments", json={"author": "v", "body": "x"}).status_code == 404
+
+
+def test_unknown_api_paths_return_json_errors(client):
+    # post.html?id= 처럼 잘못된 id 로 호출해도 화면이 {error} 를 보여줄 수 있어야 한다
+    assert client.get("/api/posts/null").get_json()["error"]
+    r = client.post("/api/posts/null/comments", json={"author": "v", "body": "x"})
+    assert r.status_code == 405 and r.get_json()["error"]
+    assert client.get("/nope.html").status_code == 404  # 화면 경로는 기본 404 그대로
+
+
+def test_agent_draft_is_validated_and_normalized(client, monkeypatch):
+    monkeypatch.setattr(agent, "run", lambda conn, message, draft: {"answer": "", "draft": draft})
+    r = client.post("/api/agent/run", json={"message": "점검", "draft": {"title": " 제목 ", "body": "본문", "tags": ["OS", " OS"]}})
+    assert r.get_json()["draft"] == {"title": "제목", "body": "본문", "tags": ["OS"]}
+    assert client.post("/api/agent/run", json={"message": "질문"}).get_json()["draft"] is None
+    for bad in ["x", {"title": 5, "body": "b"}, {"title": "t", "body": ""}, {"title": "t", "body": "b", "tags": "OS"}]:
+        assert client.post("/api/agent/run", json={"message": "점검", "draft": bad}).status_code == 400
+
+
+def test_seed_posts_json_is_valid():
+    # seed/posts.json 에 글을 추가하다 형식을 틀리면 여기서 잡힌다
+    seed.check(json.loads(seed.SEED.read_text(encoding="utf-8")))
+
+
+@pytest.mark.parametrize("bad", [{"tags": "OS, 스레드"}, {"created_at": "12월 1일"}, {"title": ""}, {"comments": [{"author": "v", "body": "x"}]}])
+def test_seed_check_rejects_bad_posts(bad):
+    good = {"title": "t", "body": "b", "author": "me", "tags": ["OS"], "created_at": "2026-12-01T21:00:00", "comments": []}
+    seed.check([good])
+    with pytest.raises(ValueError):
+        seed.check([good | bad])
 
 
 def test_ai_routes_return_501_until_implemented(client):

@@ -1,5 +1,8 @@
 """MCP tools: 직접 구현할 부분 (과제 요건은 최소 3개).
 
+summarize_thread 는 상세 화면의 "AI 요약" 버튼(과제 화면 요건)이 쓰므로 꼭 구현한다.
+통합 시나리오(글쓰기 "AI로 점검")에는 search_posts 또는 detect_duplicate, 그리고 get_post 가 필요하다.
+
 모든 tool은 같은 모양으로 반환한다.
   성공: {"ok": True, "data": ...}
   실패: {"ok": False, "error": "이유"}   # 예외를 밖으로 던지지 말고 이렇게 돌려준다
@@ -17,7 +20,7 @@ MCP Inspector 같은 실제 클라이언트에서 호출해 볼 수 있다. db.c
 def search_posts(conn, keyword=None, tag=None, since=None, until=None):
     """키워드, 태그, 기간(ISO 날짜 문자열)으로 글을 검색한다.
 
-    data: [{"id", "title", "author", "tags", "created_at"}]
+    data: [{"id", "title", "author", "tags", "created_at"}]  # 결과가 없으면 실패가 아니라 빈 배열
     """
     raise NotImplementedError("mcp_tools.search_posts")
 
@@ -25,7 +28,7 @@ def search_posts(conn, keyword=None, tag=None, since=None, until=None):
 def get_post(conn, post_id):
     """글 ID로 본문과 댓글을 조회한다. db.get_post(conn, post_id) 를 감싸면 된다.
 
-    data: db.get_post 결과 그대로
+    data: db.get_post 결과 그대로. 없는 id 면 {"ok": False, "error": ...}
     """
     raise NotImplementedError("mcp_tools.get_post")
 

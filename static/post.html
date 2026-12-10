@@ -41,7 +41,11 @@
         el("p", { className: "muted" }, `${p.author} · ${fmtDate(p.created_at)} `, tagList(p.tags)),
         el("div", { className: "body", textContent: p.body }));
       renderComments(p.comments);
-    }).catch((e) => showError($("post"), e));
+    }).catch((e) => {
+      showError($("post"), e);
+      // id 가 없거나 잘못된 주소면 요약 버튼/댓글 영역은 의미가 없으니 숨긴다
+      document.querySelectorAll("main > :not(#post)").forEach((x) => (x.hidden = true));
+    });
 
     $("summarize").onclick = async (ev) => {
       ev.target.disabled = true;

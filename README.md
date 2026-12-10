@@ -5,13 +5,13 @@
 
 ## 실행
 ```bash
-python -m venv .venv
+python -m venv .venv          # (선택) 폴더 경로에 한글이 있으면 실패할 수 있다. 그러면 이 두 줄은 건너뛴다
 .venv\Scripts\activate        # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 copy .env.example .env        # macOS/Linux: cp, 그리고 OPENAI_API_KEY 입력
-python seed.py                # seed/posts.json -> board.db
+python seed.py                # seed/posts.json 형식 검사 후 -> board.db
 python app.py                 # http://127.0.0.1:5000
-pytest                        # API 테스트
+python -m pytest              # API 테스트 + seed/posts.json 형식 검사
 ```
 
 | 환경 변수 | 설명 |

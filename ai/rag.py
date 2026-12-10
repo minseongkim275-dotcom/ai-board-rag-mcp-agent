@@ -7,7 +7,7 @@
 """
 
 TOP_K = 4
-MIN_SCORE = 0.3  # 이 유사도를 넘는 chunk가 없으면 "근거가 부족하다"고 답한다
+MIN_SCORE = 0.3  # 이 유사도를 넘는 chunk가 없으면 "근거가 부족하다"고 답한다. 임베딩 모델마다 점수 분포가 달라 직접 조정할 것
 
 
 def build_documents(posts):
@@ -48,6 +48,7 @@ def ask(conn, question):
     """게시판 데이터를 근거로 질문에 답한다. POST /api/rag/ask 가 호출한다.
 
     return: {"answer": str, "sources": [{"id": int, "title": str}]}
-    근거가 부족하면 answer에 그렇다고 쓰고 sources는 빈 배열로 둔다.
+    sources 는 글 단위로 중복 없이 (같은 글의 chunk 가 여러 개 걸려도 한 번).
+    근거가 부족하면 (MIN_SCORE 를 넘는 chunk 가 없거나 글이 하나도 없으면) answer에 그렇다고 쓰고 sources는 빈 배열로 둔다.
     """
     raise NotImplementedError("rag.ask")

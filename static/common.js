@@ -33,13 +33,17 @@ function renderAI(box, data) {
   if (s) {
     box.append(el("h3", { textContent: "제안" }),
       el("ul", {},
-        el("li", { textContent: `중복 가능성: ${s.duplicate ? "높음 (기존 글에 댓글 추천)" : "낮음 (새 글 작성 추천)"}` }),
+        el("li", { textContent: `중복 가능성: ${s.duplicate ? "높음" : "낮음"}` }),
+        s.comment_on
+          ? el("li", {}, "추천: 새 글 대신 이 글에 댓글로 남기기 → ", postLink(s.comment_on))
+          : el("li", { textContent: "추천: 새 글로 올리기" }),
         s.title ? el("li", { textContent: `추천 제목: ${s.title}` }) : null,
         s.tags?.length ? el("li", {}, "추천 태그: ", tagList(s.tags)) : null));
   }
-  box.append(el("h3", { textContent: "참고 글" }),
+  box.append(el("h3", { textContent: s ? "관련 글" : "참고 글" }),
     data.sources?.length
-      ? el("ul", {}, ...data.sources.map((p) => el("li", {}, postLink(p), ` (#${p.id})`)))
+      ? el("ul", {}, ...data.sources.map((p) => el("li", {}, postLink(p),
+          ` (#${p.id}${typeof p.score === "number" ? `, 유사도 ${p.score.toFixed(2)}` : ""})`)))
       : el("p", { className: "muted", textContent: "참고한 글이 없습니다" }));
   if (data.tools_used) {
     box.append(el("p", { className: "muted", textContent: `사용한 tool: ${data.tools_used.join(", ") || "없음"}` }));

@@ -8,7 +8,8 @@ SCHEMA = Path(__file__).with_name("schema.sql")
 
 
 def connect(path):
-    conn = sqlite3.connect(path)
+    # 상대 경로는 실행 위치가 아니라 프로젝트 폴더 기준 (MCP 클라이언트가 다른 폴더에서 서버를 띄워도 같은 DB)
+    conn = sqlite3.connect(SCHEMA.parent / path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA.read_text(encoding="utf-8"))

@@ -34,7 +34,9 @@
   <script>
     api("/api/posts")
       .then((posts) => document.getElementById("recent").replaceChildren(
-        ...posts.slice(0, 5).map((p) => el("li", {}, postLink(p), " ", el("span", { className: "muted", textContent: fmtDate(p.created_at) })))))
+        ...(posts.length
+          ? posts.slice(0, 5).map((p) => el("li", {}, postLink(p), " ", el("span", { className: "muted", textContent: fmtDate(p.created_at) })))
+          : [el("li", { className: "muted", textContent: "아직 글이 없습니다" })])))
       .catch((e) => showError(document.getElementById("recent"), e));
   </script>
 </body>
