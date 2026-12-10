@@ -19,9 +19,17 @@ python -m pytest              # API 테스트 + seed/posts.json 형식 검사
 | `OPENAI_API_KEY` | LLM/임베딩 API 키 |
 | `DB_PATH` | SQLite 파일 경로 (기본 `board.db`) |
 
+### seed 글 (옵시디언에서 가져오기)
+`seed/posts.json`은 옵시디언 노트에서 만든다. 가져올 노트 목록은 [seed/sources.txt](seed/sources.txt).
+```bash
+python scripts/import_obsidian.py "C:/Users/<나>/OneDrive/문서/Obsidian Vault"   # posts.json 다시 만들기
+python seed.py --reset                                                            # DB에 다시 넣기
+```
+
 ## 진행 상황
 - [x] 게시판 API, 화면, seed 로더, API 테스트
-- [ ] seed 글 30개 (지금은 예시 3개)
+- [x] 포트폴리오 디자인 (홈: 소개 · 숫자 · About · Skills · Projects · 최근 글, 떠 있는 "AI에게 물어보기")
+- [x] seed 글 35개 (옵시디언 블로그 글 12 + 정글 학습 노트 23)
 - [ ] RAG (`ai/rag.py`)
 - [ ] MCP tools 3개 이상 (`ai/mcp_tools.py`)
 - [ ] Agent (`ai/agent.py`)

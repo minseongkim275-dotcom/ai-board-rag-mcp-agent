@@ -59,7 +59,7 @@ comments(id, post_id → posts.id, author, body, created_at)
 게시판 API (구현 완료)
 | Method | Path | 요청 | 응답 |
 |---|---|---|---|
-| GET | `/api/posts` | – | `[{id,title,author,tags,created_at,comment_count}]` |
+| GET | `/api/posts` | – | `[{id,title,author,tags,created_at,excerpt,comment_count}]` (excerpt: 본문 앞 300자, 카드 미리보기용) |
 | GET | `/api/posts/<id>` | – | `{id,title,body,author,tags,created_at,comments:[{id,author,body,created_at}]}` / 404 |
 | POST | `/api/posts` | `{title,body,author,tags:[str]}` | 201 + 생성된 글 / 400 |
 | POST | `/api/posts/<id>/comments` | `{author,body}` | 201 + 댓글 / 400 / 404 |

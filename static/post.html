@@ -3,24 +3,38 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>글 상세</title>
+  <title>글 | 김민성</title>
   <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/marked@12/marked.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js" defer></script>
 </head>
 <body>
-  <nav><a href="/">홈</a><a href="posts.html">글</a><a href="write.html">글쓰기</a><a href="ask.html">저에 대해 물어보세요</a></nav>
   <main>
-    <article id="post"></article>
-    <button id="summarize" class="secondary">AI 요약</button>
-    <div id="summary"></div>
+    <section class="page-head" style="padding-bottom:30px">
+      <div class="deco blob" aria-hidden="true"></div>
+      <div class="wrap"><a class="more" href="posts.html">← 학습 기록</a></div>
+    </section>
+    <section class="page-body">
+      <div class="wrap">
+        <article class="article" id="post"></article>
 
-    <h2>댓글</h2>
-    <div id="comments"></div>
-    <form id="comment-form">
-      <label for="c-author">작성자</label><input id="c-author" required maxlength="50">
-      <label for="c-body">댓글</label><textarea id="c-body" required maxlength="5000" style="min-height:5rem"></textarea>
-      <button type="submit">댓글 작성</button>
-      <div id="c-msg"></div>
-    </form>
+        <div class="article" style="margin-top:20px" id="extras">
+          <div class="side-actions">
+            <button id="summarize" type="button" class="btn-primary">✦ AI 요약</button>
+          </div>
+          <div id="summary" class="box" aria-live="polite"></div>
+
+          <h2 style="margin:44px 0 0">댓글</h2>
+          <div id="comments" class="comments"></div>
+          <form id="comment-form" style="margin-top:24px">
+            <label for="c-author">작성자</label><input id="c-author" required maxlength="50">
+            <label for="c-body">댓글</label><textarea id="c-body" required maxlength="5000" style="min-height:110px"></textarea>
+            <div class="form-actions"><button type="submit" class="btn-dark">댓글 작성</button></div>
+            <div id="c-msg"></div>
+          </form>
+        </div>
+      </div>
+    </section>
   </main>
   <script src="common.js"></script>
   <script>
@@ -30,26 +44,29 @@
     function renderComments(comments) {
       $("comments").replaceChildren(...(comments.length ? comments.map((c) => el("div", { className: "comment" },
         el("strong", { textContent: c.author }), " ", el("span", { className: "muted", textContent: fmtDate(c.created_at) }),
-        el("div", { className: "body", style: "padding:.4rem;border:0", textContent: c.body })))
+        el("p", { textContent: c.body })))
         : [el("p", { className: "muted", textContent: "아직 댓글이 없습니다" })]));
     }
 
-    api(`/api/posts/${encodeURIComponent(id)}`).then((p) => {
-      document.title = p.title;
+    // marked/DOMPurify 는 defer 로 받으므로 DOMContentLoaded 뒤에 그린다
+    const ready = new Promise((r) => document.readyState === "loading" ? addEventListener("DOMContentLoaded", r) : r());
+    Promise.all([api(`/api/posts/${encodeURIComponent(id)}`), ready]).then(([p]) => {
+      document.title = `${p.title} | 김민성`;
+      const body = el("div");
       $("post").replaceChildren(
         el("h1", { textContent: p.title }),
-        el("p", { className: "muted" }, `${p.author} · ${fmtDate(p.created_at)} `, tagList(p.tags)),
-        el("div", { className: "body", textContent: p.body }));
+        el("div", { className: "meta" }, el("span", { textContent: p.author }), el("time", { textContent: fmtDate(p.created_at) }), tagList(p.tags)),
+        body);
+      renderMarkdown(body, p.body);
       renderComments(p.comments);
     }).catch((e) => {
       showError($("post"), e);
-      // id 가 없거나 잘못된 주소면 요약 버튼/댓글 영역은 의미가 없으니 숨긴다
-      document.querySelectorAll("main > :not(#post)").forEach((x) => (x.hidden = true));
+      $("extras").hidden = true; // id 가 없거나 잘못되면 요약/댓글 영역은 의미가 없다
     });
 
     $("summarize").onclick = async (ev) => {
       ev.target.disabled = true;
-      $("summary").replaceChildren(el("p", { className: "muted", textContent: "요약 중..." }));
+      $("summary").replaceChildren(el("p", { className: "muted", textContent: "요약하고 있어요..." }));
       try {
         const r = await api(`/api/posts/${encodeURIComponent(id)}/summary`, {});
         $("summary").replaceChildren(el("div", { className: "answer", textContent: r.summary }));
@@ -59,12 +76,15 @@
 
     $("comment-form").onsubmit = async (ev) => {
       ev.preventDefault();
+      const btn = ev.submitter;
+      btn.disabled = true;
       try {
         await api(`/api/posts/${encodeURIComponent(id)}/comments`, { author: $("c-author").value, body: $("c-body").value });
         $("c-body").value = "";
         $("c-msg").replaceChildren();
         renderComments((await api(`/api/posts/${encodeURIComponent(id)}`)).comments);
       } catch (e) { showError($("c-msg"), e); }
+      btn.disabled = false;
     };
   </script>
 </body>

@@ -3,23 +3,39 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>글쓰기</title>
+  <title>글쓰기 | 김민성</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <nav><a href="/">홈</a><a href="posts.html">글</a><a href="write.html">글쓰기</a><a href="ask.html">저에 대해 물어보세요</a></nav>
   <main>
-    <h1>글쓰기</h1>
-    <form id="form">
-      <label for="title">제목</label><input id="title" required maxlength="200">
-      <label for="body">본문</label><textarea id="body" required maxlength="20000"></textarea>
-      <label for="tags">태그 (쉼표로 구분)</label><input id="tags" placeholder="OS, 스레드, 문맥교환">
-      <label for="author">작성자</label><input id="author" required maxlength="50" value="me">
-      <button type="button" id="check" class="secondary">AI로 점검</button>
-      <button type="submit">저장</button>
-    </form>
-    <div id="msg"></div>
-    <section id="ai"></section>
+    <section class="page-head">
+      <div class="deco blob" aria-hidden="true"></div>
+      <div class="wrap">
+        <p class="eyebrow">WRITE</p>
+        <h1>새 글 쓰기</h1>
+        <p>저장하기 전에 "AI로 점검"을 누르면 비슷한 글이 있는지, 제목과 태그는 어떤지 Agent가 확인해 줍니다.</p>
+      </div>
+    </section>
+    <section class="page-body">
+      <div class="wrap write-grid">
+        <form id="form" class="form-card">
+          <label for="title">제목</label><input id="title" required maxlength="200">
+          <label for="body">본문 (마크다운)</label><textarea id="body" required maxlength="20000"></textarea>
+          <label for="tags">태그 (쉼표로 구분)</label><input id="tags" placeholder="OS, 스레드, 문맥교환">
+          <label for="author">작성자</label><input id="author" required maxlength="50" value="김민성">
+          <div class="form-actions">
+            <button type="button" id="check" class="btn-primary">✦ AI로 점검</button>
+            <button type="submit" class="btn-dark">저장</button>
+          </div>
+          <div id="msg"></div>
+        </form>
+        <aside class="ai-panel" aria-label="AI 점검 결과">
+          <h2>AI 점검</h2>
+          <p class="muted">중복 가능성, 새 글 / 기존 글 댓글 추천, 개선한 제목, 추천 태그, 관련 글, 사용한 tool을 보여줍니다.</p>
+          <section id="ai" class="ai-result" aria-live="polite"></section>
+        </aside>
+      </div>
+    </section>
   </main>
   <script src="common.js"></script>
   <script>
@@ -34,7 +50,7 @@
     $("check").onclick = async (ev) => {
       if (!$("form").reportValidity()) return; // 제목/본문이 비었으면 저장할 때처럼 브라우저가 먼저 알려준다
       ev.target.disabled = true;
-      $("ai").replaceChildren(el("p", { className: "muted", textContent: "Agent 실행 중..." }));
+      $("ai").replaceChildren(el("p", { className: "muted", textContent: "Agent가 비슷한 글을 찾고 있어요..." }));
       try {
         renderAI($("ai"), await api("/api/agent/run", { message: "이 초안을 게시판에 올려도 될까? 중복 여부와 제목, 태그를 점검해줘", draft: draft() }));
       } catch (e) { showError($("ai"), e); }
@@ -43,10 +59,14 @@
 
     $("form").onsubmit = async (ev) => {
       ev.preventDefault();
+      ev.submitter.disabled = true;
       try {
         const p = await api("/api/posts", { ...draft(), author: $("author").value });
         location.href = `post.html?id=${p.id}`;
-      } catch (e) { showError($("msg"), e); }
+      } catch (e) {
+        showError($("msg"), e);
+        ev.submitter.disabled = false;
+      }
     };
   </script>
 </body>

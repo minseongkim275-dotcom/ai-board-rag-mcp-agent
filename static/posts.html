@@ -3,29 +3,64 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>글 목록</title>
+  <title>Notes | 김민성</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <nav><a href="/">홈</a><a href="posts.html">글</a><a href="write.html">글쓰기</a><a href="ask.html">저에 대해 물어보세요</a></nav>
   <main>
-    <h1>글 목록</h1>
-    <table>
-      <thead><tr><th>제목</th><th>작성자</th><th>태그</th><th>작성일</th></tr></thead>
-      <tbody id="rows"></tbody>
-    </table>
-    <div id="msg"></div>
+    <section class="page-head">
+      <div class="deco blob" aria-hidden="true"></div>
+      <div class="wrap">
+        <p class="eyebrow">NOTES</p>
+        <h1>학습 기록</h1>
+        <p>크래프톤 정글에서 공부하고 구현하며 정리한 글입니다.</p>
+      </div>
+    </section>
+    <section class="page-body">
+      <div class="wrap">
+        <div class="toolbar">
+          <input id="q" class="search" type="search" placeholder="제목, 태그로 찾기" aria-label="글 검색">
+          <span class="muted" id="count" aria-live="polite"></span>
+        </div>
+        <div class="tag-filter" id="tags" aria-label="태그로 거르기"></div>
+        <div class="notes" id="list"></div>
+      </div>
+    </section>
   </main>
   <script src="common.js"></script>
   <script>
-    api("/api/posts").then((posts) => {
-      if (!posts.length) document.getElementById("msg").append(el("p", { className: "muted", textContent: "글이 없습니다. python seed.py 로 seed 데이터를 넣어 주세요." }));
-      document.getElementById("rows").replaceChildren(...posts.map((p) => el("tr", {},
-        el("td", {}, postLink(p), p.comment_count ? el("span", { className: "muted", textContent: ` [${p.comment_count}]` }) : null),
-        el("td", { textContent: p.author }),
-        el("td", {}, tagList(p.tags)),
-        el("td", { textContent: fmtDate(p.created_at) }))));
-    }).catch((e) => showError(document.getElementById("msg"), e));
+    const $ = (x) => document.getElementById(x);
+    const params = new URLSearchParams(location.search);
+    let active = (params.get("tag") || "").toLowerCase();
+    let posts = [];
+
+    function draw() {
+      const q = $("q").value.trim().toLowerCase();
+      const shown = posts.filter((p) =>
+        (!active || p.tags.some((t) => t.toLowerCase() === active)) &&
+        (!q || (p.title + " " + p.tags.join(" ")).toLowerCase().includes(q)));
+      $("count").textContent = `${shown.length}편`;
+      $("list").replaceChildren(...(shown.length ? shown.map(postCard)
+        : [el("p", { className: "muted", textContent: posts.length ? "조건에 맞는 글이 없습니다" : "글이 없습니다. python seed.py 로 seed 데이터를 넣어 주세요." })]));
+
+      // 많이 쓴 태그 위주로 칩을 보여준다
+      const freq = {};
+      posts.forEach((p) => p.tags.forEach((t) => (freq[t.toLowerCase()] = (freq[t.toLowerCase()] || 0) + 1)));
+      const top = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 18).map(([t]) => t);
+      if (active && !top.includes(active)) top.unshift(active);
+      $("tags").replaceChildren(...["", ...top].map((t) => el("button", {
+        type: "button", className: "tag" + (t === active ? " on" : ""), textContent: t ? "#" + t : "전체",
+        ariaPressed: String(t === active),
+        onclick: () => {
+          active = t;
+          history.replaceState(null, "", t ? `?tag=${encodeURIComponent(t)}` : location.pathname);
+          draw();
+        },
+      })));
+    }
+
+    $("q").oninput = draw;
+    api("/api/posts").then((data) => { posts = data; draw(); }).catch((e) => showError($("list"), e));
   </script>
 </body>
 </html>

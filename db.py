@@ -29,6 +29,7 @@ def _post(row):
 def list_posts(conn):
     rows = conn.execute(
         """SELECT p.id, p.title, p.author, p.tags, p.created_at,
+                  substr(p.body, 1, 300) AS excerpt,
                   (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count
            FROM posts p ORDER BY p.created_at DESC, p.id DESC"""
     ).fetchall()
