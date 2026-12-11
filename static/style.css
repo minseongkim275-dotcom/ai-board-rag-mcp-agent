@@ -1,5 +1,5 @@
 /* 7c87338 디자인을 기준으로 다시 만든 화면. 화면은 서버(templates/)가 그리고, 움직임은 site.js 가 붙인다.
-   글꼴(Pretendard, Poppins)은 base.html 의 <link> 로 받는다 (@import 보다 빨리 시작됨) */
+   글꼴(Wanted Sans)은 base.html 의 <link> 로 받는다 (@import 보다 빨리 시작됨) */
 :root {
   --ink: #222; --sub: #666; --faint: #767676; --line: #e7e6ec;
   --bg: #f4f4f7; --card: #fff; --pill: #efedf0; --glass: rgba(255, 255, 255, .55);
@@ -7,8 +7,8 @@
   --grad: linear-gradient(90deg, #7293f3, #55caf4);
   --grad-btn: linear-gradient(90deg, #5577e8, #3aa9df);
   --r: 20px; --r-lg: 26px;
-  --kr: "Pretendard Variable", Pretendard, -apple-system, "Malgun Gothic", sans-serif;
-  --en: Poppins, var(--kr);
+  --kr: "Wanted Sans Variable", "Wanted Sans", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --en: var(--kr);
   --wrap: 1240px;
 }
 
