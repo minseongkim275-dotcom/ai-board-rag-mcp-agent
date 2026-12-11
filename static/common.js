@@ -130,9 +130,12 @@ function askForm({ withAgent = false } = {}) {
 function mountChrome() {
   document.documentElement.classList.add("js");
   const here = location.pathname.split("/").pop() || "index.html";
-  const links = [["/#about", "About"], ["/#projects", "Projects"], ["posts.html", "Notes"], ["ask.html", "Ask AI"]];
+  const home = here === "index.html";
+  const links = [["#about", "About"], ["#projects", "Projects"], ["#awards", "Awards"], ["posts.html", "Notes"], ["ask.html", "Ask AI"]]
+    .map(([href, label]) => [href.startsWith("#") && !home ? "/" + href : href, label]);
 
-  const header = el("header", { className: "site-header" }, el("div", { className: "wrap" },
+  const progress = el("span", { className: "progress", ariaHidden: "true" });
+  const header = el("header", { className: "site-header" }, progress, el("div", { className: "wrap" },
     el("a", { className: "logo", href: "/" }, "minseong", el("span", { textContent: ".log" })),
     el("nav", { ariaLabel: "주요 메뉴" },
       ...links.map(([href, label]) => {
@@ -172,6 +175,22 @@ function mountChrome() {
 
   document.body.prepend(header);
   document.body.append(footer, ...extras);
+
+  // 스크롤: 머리 그림자, 읽기 진행 막대, 맨 위로 버튼, (홈) 지금 보는 섹션 표시
+  const spy = home ? [...header.querySelectorAll('nav a[href^="#"]')].map((a) => [a, document.querySelector(a.hash)]) : [];
+  let ticking = false;
+  const onScroll = () => {
+    ticking = false;
+    const y = scrollY, max = document.documentElement.scrollHeight - innerHeight;
+    header.classList.toggle("scrolled", y > 8);
+    progress.style.transform = `scaleX(${max > 0 ? y / max : 0})`;
+    extras[0].classList.toggle("show", y > innerHeight * .8);
+    let current = null;
+    for (const [a, sec] of spy) if (sec && sec.getBoundingClientRect().top < innerHeight * .4) current = a;
+    spy.forEach(([a]) => a === current ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"));
+  };
+  addEventListener("scroll", () => ticking || (ticking = true, requestAnimationFrame(onScroll)), { passive: true });
+  onScroll();
 }
 
 // .reveal 이 화면에 들어오면 나타나게
