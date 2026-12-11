@@ -30,6 +30,7 @@
           <label for="body">본문 (마크다운)</label><textarea id="body" required maxlength="20000"></textarea>
           <label for="tags">태그 (쉼표로 구분)</label><input id="tags" placeholder="OS, 스레드, 문맥교환">
           <label for="author">작성자</label><input id="author" required maxlength="50" value="김민성">
+          <label for="token">관리자 토큰 <span class="muted">(배포 서버에서만 필요)</span></label><input id="token" type="password" autocomplete="off">
           <div class="form-actions">
             <button type="button" id="check" class="btn-primary">✦ AI로 점검</button>
             <button type="submit" class="btn-dark">저장</button>
@@ -67,6 +68,7 @@
     $("form").onsubmit = async (ev) => {
       ev.preventDefault();
       ev.submitter.disabled = true;
+      if ($("token").value) localStorage.setItem("adminToken", $("token").value);
       try {
         const p = await api("/api/posts", { ...draft(), author: $("author").value });
         location.href = `post.html?id=${p.id}`;

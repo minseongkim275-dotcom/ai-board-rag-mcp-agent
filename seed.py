@@ -1,6 +1,7 @@
 """seed/posts.json 을 DB에 넣는다.
 python seed.py          # 글이 하나도 없을 때만 넣음
 python seed.py --reset  # 기존 글/댓글을 모두 지우고 다시 넣음 (주의: 직접 쓴 글도 삭제됨)
+seed/profile.json(손으로 쓴 프로필 글)도 같이 넣는다. posts.json 은 옵시디언 가져오기가 덮어쓰므로 따로 둔다.
 """
 import json
 import os
@@ -13,6 +14,7 @@ from dotenv import load_dotenv
 import db
 
 SEED = Path(__file__).with_name("seed") / "posts.json"
+PROFILE = SEED.with_name("profile.json")
 
 
 def check(posts):
@@ -38,7 +40,7 @@ def check(posts):
 
 if __name__ == "__main__":
     load_dotenv()  # app.py 와 같은 DB_PATH 를 쓰도록
-    posts = json.loads(SEED.read_text(encoding="utf-8"))
+    posts = json.loads(SEED.read_text(encoding="utf-8")) + json.loads(PROFILE.read_text(encoding="utf-8"))
     check(posts)  # 잘못된 글이 있으면 DB를 건드리기 전에 멈춘다
 
     conn = db.connect(os.environ.get("DB_PATH", "board.db"))

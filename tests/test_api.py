@@ -87,3 +87,13 @@ def test_ai_routes_return_501_until_implemented(client):
     assert client.post("/api/agent/run", json={"message": "점검해줘"}).status_code == 501
     assert client.post(f"/api/posts/{pid}/summary").status_code == 501
     assert client.post("/api/rag/ask", json={}).status_code == 400
+
+
+def test_admin_token_guards_writes_when_set(tmp_path, monkeypatch):
+    monkeypatch.setenv("ADMIN_TOKEN", "secret")
+    c = create_app(str(tmp_path / "t.db")).test_client()
+    assert make_post(c).status_code == 401
+    ok = c.post("/api/posts", json={"title": "t", "body": "b", "author": "a"}, headers={"X-Admin-Token": "secret"})
+    assert ok.status_code == 201
+    assert c.post(f"/api/posts/{ok.get_json()['id']}/comments", json={"author": "a", "body": "b"}).status_code == 401
+    assert c.get("/api/posts").status_code == 200
