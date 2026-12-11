@@ -5,18 +5,23 @@ python scripts/import_obsidian.py "C:/Users/<나>/OneDrive/문서/Obsidian Vault
 옮길 노트 목록은 seed/sources.txt. 노트를 추가하려면 그 파일에 경로 한 줄을 넣고 다시 실행한 뒤
 python seed.py --reset 으로 DB에 다시 넣는다.
 """
+import functools
 import html
 import json
 import re
+import shutil
 import sys
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote, unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import seed
 
 AUTHOR = "김민성"
+IMG_DIR = ROOT / "static" / "img" / "notes"
+IMAGE = r"[^\]|)]+\.(?:png|jpe?g|gif|webp|svg)"
 HTML_TAG = re.compile(  # 코드 속 <stdio.h> 같은 건 남기고, 블로그용 HTML 태그만 지운다
     r"</?(?:h[1-6]|p|div|span|b|strong|em|i|u|font|center|hr|img|a|sup|sub|ul|ol|li|table|thead|tbody|tr|td|th|"
     r"figure|figcaption|blockquote|details|summary|mark)\b[^>]*>", re.IGNORECASE)
@@ -59,6 +64,29 @@ def clean(body):
     return re.sub(r"\n{3,}", "\n\n", body).strip()
 
 
+@functools.cache
+def vault_images(vault):
+    """파일 이름 -> 경로. 옵시디언은 ![[그림.png]] 처럼 이름만 써도 vault 어디서든 찾는다."""
+    return {p.name: p for p in vault.rglob("*") if re.fullmatch(IMAGE, p.name, re.IGNORECASE)}
+
+
+def copy_images(vault, note_dir, body):
+    """노트가 쓰는 그림을 static/img/notes/ 로 복사하고 주소를 /img/notes/... 로 바꾼다 (없으면 그대로 둔다)."""
+    def copy(ref, alt):
+        ref = unquote(ref.strip().strip("<>"))
+        src = note_dir / ref
+        src = src if src.is_file() else vault_images(vault).get(Path(ref).name)
+        if not src:
+            return None
+        name = re.sub(r"\s+", "-", src.name)
+        IMG_DIR.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, IMG_DIR / name)
+        return f"![{alt}](/img/notes/{quote(name)})"
+
+    body = re.sub(rf"!\[\[({IMAGE})(?:\|[^\]]*)?\]\]", lambda m: copy(m[1], "") or m[0], body, flags=re.IGNORECASE)
+    return re.sub(rf"!\[([^\]]*)\]\((?!https?:|/)({IMAGE})\)", lambda m: copy(m[2], m[1]) or m[0], body, flags=re.IGNORECASE)
+
+
 def to_post(vault, rel):
     path = vault / rel
     fm, body = split_frontmatter(path.read_text(encoding="utf-8").replace("\r\n", "\n"))
@@ -81,7 +109,7 @@ def to_post(vault, rel):
     if week and f"week{week.group(1)}" not in tags:
         tags = [f"week{week.group(1)}", *tags][:10]
 
-    return {"title": title, "body": clean(body), "author": AUTHOR, "tags": tags,
+    return {"title": title, "body": clean(copy_images(vault, path.parent, body)), "author": AUTHOR, "tags": tags,
             "created_at": created_at, "comments": [], "source": rel}
 
 

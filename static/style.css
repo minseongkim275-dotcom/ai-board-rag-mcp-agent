@@ -195,6 +195,14 @@ section { position: relative; }
 .search input { flex: 1; }
 .tag-filter { margin-bottom: 28px; }
 .tag-filter .tag { font-size: 13px; padding: 7px 15px; }
+.cat-filter .tag span { opacity: .6; margin-left: 2px; }
+.filter-note { margin: -12px 0 20px; font-size: 14px; }
+.cat-group + .cat-group { margin-top: 56px; }
+.cat-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.cat-head h2 { font-size: 22px; }
+.cat-head h2 .muted { font-size: 14px; font-weight: 500; margin-left: 6px; }
+.note-card a.cat { text-decoration: none; }
+.note-card a.cat:hover { text-decoration: underline; }
 
 /* 글 상세 */
 .article { background: var(--card); border-radius: var(--r-lg); padding: clamp(28px, 5vw, 64px); }

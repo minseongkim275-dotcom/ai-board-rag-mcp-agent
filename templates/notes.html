@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}학습 글{% if tag %} · #{{ tag }}{% endif %} | 김민성{% endblock %}
+{% block title %}학습 글{% for s, n, c in cats if s == cat %} · {{ n }}{% endfor %}{% if tag %} · #{{ tag }}{% endif %} | 김민성{% endblock %}
 {% block description %}크래프톤 정글에서 OS, DB, 네트워크, React, AI를 공부하고 구현하며 정리한 학습 글 {{ total }}편.{% endblock %}
 {% block content %}
 <section class="page-head">
@@ -15,20 +15,32 @@
     <div class="toolbar">
       <form class="search" action="/notes" role="search">
         <input type="search" name="q" value="{{ q }}" placeholder="제목, 태그로 찾기" aria-label="글 검색">
+        {% if cat %}<input type="hidden" name="cat" value="{{ cat }}">{% endif %}
         {% if tag %}<input type="hidden" name="tag" value="{{ tag }}">{% endif %}
         <button type="submit">찾기</button>
       </form>
-      <span class="muted" aria-live="polite">{{ posts | length }}편{% if tag or q %} / 전체 {{ total }}편{% endif %}</span>
+      <span class="muted" aria-live="polite">{{ posts | length }}편{% if cat or tag or q %} / 전체 {{ total }}편{% endif %}</span>
       <a class="pill-btn" href="/notes/new" style="margin-left:auto">글쓰기</a>
     </div>
-    <nav class="tag-filter" aria-label="태그로 거르기">
-      <a class="tag{% if not tag %} on{% endif %}" href="/notes{% if q %}?q={{ q | urlencode }}{% endif %}" {% if not tag %}aria-current="true"{% endif %}>전체</a>
-      {% for t in tags %}<a class="tag{% if t == tag %} on{% endif %}" href="/notes?tag={{ t | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}" {% if t == tag %}aria-current="true"{% endif %}>#{{ t }}</a>
+    <nav class="tag-filter cat-filter" aria-label="분류로 거르기">
+      <a class="tag{% if not cat %} on{% endif %}" href="/notes" {% if not cat %}aria-current="true"{% endif %}>전체 <span>{{ total }}</span></a>
+      {% for s, n, c in cats %}<a class="tag{% if s == cat %} on{% endif %}" href="/notes?cat={{ s }}" {% if s == cat %}aria-current="true"{% endif %}>{{ n }} <span>{{ c }}</span></a>
       {% endfor %}
     </nav>
+    {% if tag %}<p class="muted filter-note">#{{ tag }} 태그 글만 보는 중 · <a href="/notes{% if cat %}?cat={{ cat }}{% endif %}">태그 풀기</a></p>{% endif %}
+    {% if groups %}
+      {% for s, n, ps in groups %}
+      <section class="cat-group" aria-labelledby="cat-{{ s }}">
+        <div class="cat-head"><h2 id="cat-{{ s }}">{{ n }} <span class="muted">{{ ps | length }}편</span></h2>
+          {% if ps | length > 3 %}<a class="more" href="/notes?cat={{ s }}">모두 보기 →</a>{% endif %}</div>
+        <div class="notes">{% set hlevel = 3 %}{% for p in ps[:3] %}{% include "_card.html" %}{% endfor %}</div>
+      </section>
+      {% endfor %}
+    {% else %}
     <div class="notes">
       {% set hlevel = 2 %}{% for p in posts %}{% include "_card.html" %}{% else %}<p class="muted">조건에 맞는 글이 없습니다.</p>{% endfor %}
     </div>
+    {% endif %}
   </div>
 </section>
 {% endblock %}
