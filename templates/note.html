@@ -4,7 +4,7 @@
 {% block og_type %}article{% endblock %}
 {% block content %}
 <article class="page wrap article">
-  <p><a href="/notes">← 학습 글</a></p>
+  <p><a class="back" href="/notes">{{ icon('left') }} 학습 글</a></p>
   <h1>{{ post.title }}</h1>
   <p class="meta"><span>{{ post.author }}</span><time datetime="{{ post.created_at }}">{{ post.created_at | date }}</time></p>
   {% if post.tags %}<p class="tags">{% for t in post.tags %}<a href="/notes?tag={{ t | urlencode }}">#{{ t }}</a>{% endfor %}</p>{% endif %}
@@ -13,7 +13,7 @@
   <section class="panel" aria-labelledby="ai-title">
     <h2 id="ai-title">AI 도우미</h2>
     <div class="actions">
-      <button id="summarize" type="button" class="btn btn-solid">✦ 댓글까지 요약</button>
+      <button id="summarize" type="button" class="btn btn-solid">{{ icon('spark') }} 댓글까지 요약</button>
       <a class="btn" href="/ask?q={{ ('「' ~ post.title ~ '」에서 핵심이 뭐야?') | urlencode }}">이 글에 대해 묻기</a>
     </div>
     <div id="summary" aria-live="polite"></div>
@@ -36,7 +36,7 @@
 </article>
 {% endblock %}
 {% block scripts %}
-<script src="/common.js"></script>
+<script src="{{ asset('common.js') }}"></script>
 <script>
   const id = {{ post.id }};
   const $ = (x) => document.getElementById(x);

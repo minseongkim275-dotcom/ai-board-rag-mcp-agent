@@ -23,7 +23,11 @@ AI_PATHS = ("/api/rag/ask", "/api/agent/run")
 
 def render_md(text):
     """마크다운 → 안전한 HTML. 글은 누구나 쓸 수 있으니 nh3 로 script/onclick 등을 걸러낸다."""
-    return Markup(nh3.clean(markdown.markdown(text, extensions=["tables", "fenced_code", "sane_lists"])))
+    html = nh3.clean(markdown.markdown(text, extensions=["tables", "fenced_code", "sane_lists"]))
+    # 제목 단계 정리: 글이 쓴 단계(#, ###, ...)를 순서대로 h2, h3, ... 로 바꿔 페이지 제목(h1) 아래로 건너뜀 없이 잇는다
+    used = sorted({int(n) for n in re.findall(r"<h([1-6])>", html)})
+    level = {str(old): str(min(new, 6)) for new, old in enumerate(used, start=2)}
+    return Markup(re.sub(r"<(/?)h([1-6])>", lambda m: f"<{m[1]}h{level[m[2]]}>", html))
 
 
 def plain(md):
@@ -32,6 +36,22 @@ def plain(md):
     md = re.sub(r"<[^>]*>", " ", md)
     md = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", md)
     return re.sub(r"\s+", " ", re.sub(r"[#>*_`|~-]+", " ", md)).strip()
+
+
+# 아이콘은 이모지 대신 SVG (Lucide 모양, ISC). 장식이라 aria-hidden
+_SVG = '<svg class="icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{}</svg>'
+ICONS = {
+    "ext": '<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
+    "right": '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+    "left": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+    "spark": '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>',
+}
+
+
+def icon(name):
+    svg = _SVG.format(ICONS[name])
+    # 새 창으로 열리는 링크는 화면 낭독기에도 알린다
+    return Markup(svg + '<span class="sr">(새 창)</span>' if name == "ext" else svg)
 
 
 def fmt_date(s):
@@ -45,6 +65,14 @@ def create_app(db_path=None):
     app.config["AI_PER_MIN"] = int(os.environ.get("AI_PER_MIN", "10"))  # IP당 분당 AI 요청 수
     app.json.ensure_ascii = False
     app.jinja_env.filters.update(md=render_md, plain=plain, date=fmt_date)
+    app.jinja_env.globals["icon"] = icon
+    # 정적 파일은 1년 캐시하고, 주소에 수정 시각을 붙여 파일이 바뀌면 새로 받게 한다
+    app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 31536000
+
+    def asset(name):
+        return f"/{name}?v={int(os.path.getmtime(os.path.join(app.static_folder, name)))}"
+
+    app.jinja_env.globals["asset"] = asset
     app.jinja_env.globals["SITE"] = {
         "name": "김민성",
         "github": "https://github.com/minseongkim275-dotcom",
