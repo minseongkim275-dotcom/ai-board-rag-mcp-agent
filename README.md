@@ -1,43 +1,53 @@
-# ai-board-rag-mcp-agent
+# AI 프로필 사이트 (AI 게시판 도우미)
 
-게시글을 근거로 답하는 AI 게시판 도우미 (RAG · MCP · Agent 실습)
+내 프로필 사이트 + 내가 쓴 글(TIL/회고/풀이) 게시판. 방문자가 질문하면 AI가 **내 글을 근거로** 답한다.
+설계와 API 계약은 [docs/DESIGN.md](docs/DESIGN.md)를 참고.
 
-크래프톤 정글 13기 팀 **pretty-apple**의 1주 과제 레포입니다. 작은 게시판 웹앱 위에 RAG, MCP, Agent를 붙여서
-게시글 데이터가 AI 검색, 도구 호출, 에이전트 판단에 어떻게 쓰이는지 직접 구현해 봅니다. 개인 프로젝트이고, 팀원마다 자기 버전을 만듭니다.
+## 실행
+```bash
+python -m venv .venv          # (선택) 폴더 경로에 한글이 있으면 실패할 수 있다. 그러면 이 두 줄은 건너뛴다
+.venv\Scripts\activate        # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+copy .env.example .env        # macOS/Linux: cp, 그리고 OPENAI_API_KEY 입력
+python seed.py                # seed/posts.json 형식 검사 후 -> board.db
+python app.py                 # http://127.0.0.1:5000
+python -m pytest              # API 테스트 + seed/posts.json 형식 검사
+```
 
-- 일정 관리: [GitHub Projects 보드](https://github.com/orgs/pretty-apple/projects/1)
-
-## 참여 방법
-
-1. 이 레포를 **Fork** 합니다 (오른쪽 위 Fork 버튼).
-2. 내 포크에서 자유롭게 작업합니다.
-3. 제출할 때는 이 레포에 **내 이름 브랜치**로 Pull Request를 보냅니다.
-   - 브랜치 이름: 영문 이름 (예: `minseong`)
-   - `main`에는 직접 올리지 않습니다.
-
-## 필수 구현
-
-| 영역 | 내용 |
+| 환경 변수 | 설명 |
 |---|---|
-| 게시판 | 목록 · 상세(댓글, AI 요약 버튼) · 작성 · AI 도우미 화면, seed 글 30개 이상 |
-| API | `GET/POST /api/posts`, `GET /api/posts/<id>`, `POST /api/posts/<id>/comments`, `POST /api/rag/ask`, `POST /api/agent/run` |
-| RAG | 글 → 문서 · chunk · embedding · top-k 검색 · 출처 표시 · 근거 부족 시 그렇다고 답하기 |
-| MCP | tool 3개 이상, 입력값 검증 · 오류 응답 · 호출 로그 |
-| Agent | 요청 유형 분류(4가지 이상) · 최대 반복 · 같은 tool 무한 반복 방지 · 실패 이유 반영 · 사용한 tool 목록 · 실행 로그 |
-| 통합 시나리오 | 글쓰기 화면 "AI로 점검" → 중복 판단, 관련 글, 개선 제목, 추천 태그, 사용한 tool |
+| `OPENAI_API_KEY` | LLM/임베딩 API 키 |
+| `DB_PATH` | SQLite 파일 경로 (기본 `board.db`) |
 
-## 일정
+### seed 글 (옵시디언에서 가져오기)
+`seed/posts.json`은 옵시디언 노트에서 만든다. 가져올 노트 목록은 [seed/sources.txt](seed/sources.txt).
+```bash
+python scripts/import_obsidian.py "C:/Users/<나>/OneDrive/문서/Obsidian Vault"   # posts.json 다시 만들기
+python seed.py --reset                                                            # DB에 다시 넣기
+```
 
-| 날짜 | 목표 |
-|---|---|
-| Day 1 | 게시판 웹앱 기본 구현 (목록, 상세, 작성, 댓글) |
-| Day 2 | LLM API 연결, 게시글을 RAG 문서로 변환 |
-| Day 3 | RAG 질의응답 (출처 있는 답변) |
-| Day 4 | MCP tool 3개 이상 |
-| Day 5 | Agent와 통합 시나리오 |
+## 진행 상황
+- [x] 게시판 API, 화면, seed 로더, API 테스트
+- [x] 포트폴리오 디자인 (홈: 소개 · 숫자 · About · Skills · Projects · 최근 글, 떠 있는 "AI에게 물어보기")
+- [x] seed 글 35개 (옵시디언 블로그 글 12 + 정글 학습 노트 23)
+- [ ] RAG (`ai/rag.py`)
+- [ ] MCP tools 3개 이상 (`ai/mcp_tools.py`)
+- [ ] Agent (`ai/agent.py`)
+- [ ] 통합 시나리오: 글쓰기 화면의 "AI로 점검"
 
-## 팀원 결과물
+AI 함수는 구현 전까지 501을 반환하고, 화면에 "아직 구현되지 않았습니다"가 표시된다.
 
-| 팀원 | 브랜치 | 한 줄 소개 |
-|---|---|---|
-| 김민성 | `minseong` | 내 학습 글을 근거로 답하는 AI 프로필 사이트 |
+---
+아래는 과제 제출용 섹션이다. 구현하면서 채운다.
+
+## 사용 기술
+## 웹 화면 설명
+## API 목록
+## 데이터 구조
+## RAG 구현 방식
+## MCP tool 목록
+## Agent 처리 흐름
+## 통합 시나리오 실행 결과
+## 테스트 질문 5개와 결과
+## 구현하며 배운 점
+## 한계점과 개선 아이디어

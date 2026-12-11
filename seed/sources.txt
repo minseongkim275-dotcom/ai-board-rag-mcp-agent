@@ -1,0 +1,41 @@
+# import_obsidian.py 가 seed/posts.json 으로 옮길 옵시디언 노트 (vault 기준 경로). '#' 줄은 무시.
+# 자소서, 학습 평가처럼 공개하지 않을 노트는 넣지 않는다.
+
+# 블로그 글 (티스토리용 정리본)
+내_블로그_vault/posts/2026-09-28-CSAPP-캐시와-운영체제-추상화.md
+내_블로그_vault/posts/2026-09-28-CSAPP-컴파일-시스템.md
+내_블로그_vault/posts/2026-09-28-CSAPP-하드웨어-구성.md
+내_블로그_vault/posts/2026-09-28-Git-명령어-정리.md
+내_블로그_vault/posts/2026-10-01-크래프톤-정글-WEEK5-디버깅하기-WIL.md
+내_블로그_vault/posts/2026-10-01-페이지-폴트-예약-읽기-쓰기.md
+내_블로그_vault/posts/2026-10-02-CSAPP-주소-번역-메모리-매핑-동적-할당.md
+내_블로그_vault/posts/2026-10-08-같은-best-fit-다른-점수.md
+내_블로그_vault/posts/2026-10-08-크래프톤-정글-WEEK6-malloc-구현-WIL.md
+내_블로그_vault/posts/2026-10-15-크래프톤-정글-WEEK7-Pintos-Threads-WIL.md
+내_블로그_vault/posts/2026-10-27-크래프톤-정글-WEEK8-Pintos-User-Programs-WIL.md
+내_블로그_vault/posts/2026-11-06-크래프톤-정글-WEEK9-10-Pintos-Virtual-Memory-WIL.md
+
+# 정글 학습 노트
+10_Projects/크래프톤 정글 SW-AI 13기/week_2/Algorithm/01_퀵 정렬 (Quick Sort).md
+10_Projects/크래프톤 정글 SW-AI 13기/week_2/Algorithm/02_분할 정렬 (Merge Sort).md
+10_Projects/크래프톤 정글 SW-AI 13기/week_2/Algorithm/알고리즘 인사이트.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_2/github&git/Git_워크플로우_정리.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_5/C 메모리 안전 MOC.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_5/디버깅 챌린지 07·10·11 코드 리뷰.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_6/CSAPP 9.7~9.9.10 질문 정리.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_6/Malloc Lab 구현 질문 정리.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_6/Malloc Lab mm.c 코드 변천사.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_7/Pintos Threads 시작 자료와 개념 정리.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_7/Pintos 구현과 교과서 OS 개념 큰 그림.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_7/Pintos 리스트 elem 규칙 (remove와 unblock 순서).md
+10_Projects/크래프톤 정글 SW-AI 13기/week_7/Week7 시험 오답 정리.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_8/Pintos User Programs 코드 변천사.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_8/Week8 시험 오답 정리.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_9/Week9 시험 오답 정리.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_11/Mini React 동작 원리.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_11/Week11 리액트 학습 정리.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_13/Week13 Reverse Proxy와 TLS 정리.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_13/Week13 네트워크·웹 아키텍처 강의 정리.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_14/Week14 AI 특강 (신경망·LLM) 정리.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_14/Week14 gpt-lab 코드 전체 흐름.md
+10_Projects/크래프톤 정글 SW-AI 13기/week_14/Week14 MNIST 신경망 학습 흐름 정리.md
