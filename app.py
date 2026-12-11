@@ -17,6 +17,30 @@ from ai import agent, mcp_tools, rag
 load_dotenv()
 
 # 홈의 "대표 학습 글": 제목 일부로 고른다 (오답 노트 같은 날것의 글은 /notes 에서만 보인다)
+# 학습 기록 분류: 위에서부터 처음 맞는 분류 하나. 태그와 제목 낱말(week 3 -> week3)로 고른다
+CATEGORIES = [
+    ("retro", "회고", {"wil", "til", "회고"}),
+    ("git", "Git · 도구", {"git", "github", "github-git", "버전관리"}),
+    ("algo", "알고리즘 · 자료구조", {"week2", "week3", "algorithm", "structure", "puzzle", "자료구조"}),
+    ("os", "운영체제 · Pintos", {"pintos", "os", "threads", "userprog", "week7", "week8", "week9", "week10"}),
+    ("system", "시스템 · C · 메모리", {"csapp", "c", "메모리", "malloc", "malloc-lab", "가상메모리", "컴퓨터구조",
+                                     "컴파일러", "week4", "week5", "week6"}),
+    ("web", "웹 · React · 네트워크", {"react", "mini-react", "network", "http", "week11", "week12", "week13"}),
+    ("ai", "AI · LLM", {"ai", "llm", "신경망", "mnist", "week14"}),
+    ("profile", "프로필", {"profile"}),
+]
+ETC = ("etc", "기타")
+SHOW_ORDER = ["system", "os", "web", "ai", "algo", "git", "retro", "profile", "etc"]  # 목록에 보일 순서 (주제 먼저, 회고는 뒤)
+
+
+def category(p):
+    title = re.sub(r"week\s*(\d+)", r"week\1", p["title"].lower())
+    words = {t.lower() for t in p["tags"]} | set(re.findall(r"[a-z가-힣0-9-]+", title))
+    if "크래프톤 정글 week" in title:  # 블로그의 주간 글은 회고
+        words.add("wil")
+    return next(((slug, name) for slug, name, keys in CATEGORIES if words & keys), ETC)
+
+
 FEATURED_NOTES = ["Pintos Virtual Memory 구현하기", "mini-react 설명 노트", "Reverse Proxy와 TLS"]
 AI_PATHS = ("/api/rag/ask", "/api/agent/run")
 
@@ -48,7 +72,7 @@ def create_app(db_path=None):
     app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # 요청 본문 1MB 제한 (넘으면 413)
     app.config["AI_PER_MIN"] = int(os.environ.get("AI_PER_MIN", "10"))  # IP당 분당 AI 요청 수
     app.json.ensure_ascii = False
-    app.jinja_env.filters.update(md=render_md, plain=plain, date=fmt_date)
+    app.jinja_env.filters.update(md=render_md, plain=plain, date=fmt_date, category=category)
     app.jinja_env.globals["SITE"] = {
         "name": "김민성",
         "github": "https://github.com/minseongkim275-dotcom",
@@ -139,16 +163,20 @@ def create_app(db_path=None):
     @app.get("/notes")
     def notes():
         posts = db.list_posts(conn())
-        counts = defaultdict(int)
         for p in posts:
-            for t in p["tags"]:
-                counts[t.lower()] += 1
-        top_tags = sorted(counts, key=lambda t: -counts[t])[:18]
+            p["cat"] = category(p)
+        cats = [(slug, name, sum(p["cat"][0] == slug for p in posts)) for slug, name, _ in CATEGORIES + [(*ETC, None)]]
+        cats = sorted((c for c in cats if c[2]), key=lambda c: SHOW_ORDER.index(c[0]))
+        cat = request.args.get("cat", "").strip()
         tag, q = request.args.get("tag", "").strip().lower(), request.args.get("q", "").strip()
         shown = [p for p in posts
-                 if (not tag or tag in (t.lower() for t in p["tags"]))
+                 if (not cat or p["cat"][0] == cat)
+                 and (not tag or tag in (t.lower() for t in p["tags"]))
                  and (not q or q.lower() in (p["title"] + " " + " ".join(p["tags"])).lower())]
-        return render_template("notes.html", posts=shown, total=len(posts), tags=top_tags, tag=tag, q=q)
+        # 아무 조건이 없으면 분류별로 묶어 보여 준다
+        groups = [(s, n, [p for p in shown if p["cat"][0] == s]) for s, n, _ in cats] if not (cat or tag or q) else None
+        return render_template("notes.html", posts=shown, groups=groups, total=len(posts), cats=cats,
+                               cat=cat, tag=tag, q=q)
 
     @app.get("/notes/<int:post_id>")
     def note(post_id):

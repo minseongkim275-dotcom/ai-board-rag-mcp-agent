@@ -1,8 +1,6 @@
-{# 분류 표시: week 숫자 태그가 아닌 첫 태그 #}
-{% set ns = namespace(cat=None) %}{% for t in p.tags %}{% if not ns.cat and not (t.lower().startswith('week') and t[4:].isdigit()) %}{% set ns.cat = t %}{% endif %}{% endfor %}
-{% set cat = ns.cat or (p.tags | first) or 'note' %}
+{% set pc = p | category %}
 <article class="note-card">
-  <span class="cat">{{ cat }}</span>
+  <a class="cat" href="/notes?cat={{ pc[0] }}">{{ pc[1] }}</a>
   <h{{ hlevel | default(3) }}><a href="/notes/{{ p.id }}">{{ p.title }}</a></h{{ hlevel | default(3) }}>
   <p class="ex">{{ p.excerpt | plain | truncate(120) }}</p>
   <footer><span>{{ p.author }}</span><time datetime="{{ p.created_at }}">{{ p.created_at | date }}</time>{% if p.comment_count %}<span>댓글 {{ p.comment_count }}</span>{% endif %}</footer>

@@ -58,3 +58,10 @@ def test_heading_levels_are_renumbered_under_page_title(client):
     p = make_post(client, body="# 큰 제목\n#### 갑자기 깊은 제목\n본문")
     html = client.get(f"/notes/{p['id']}").get_data(as_text=True)
     assert "<h2>큰 제목</h2>" in html and "<h3>갑자기 깊은 제목</h3>" in html
+
+
+def test_notes_are_grouped_by_category():
+    from app import category
+    assert category({"title": "[크래프톤 정글 WEEK 7] Pintos Threads", "tags": ["블로그"]})[0] == "retro"
+    assert category({"title": "Pintos 리스트 규칙", "tags": ["week7", "pintos"]})[0] == "os"
+    assert category({"title": "아무 글", "tags": []})[0] == "etc"

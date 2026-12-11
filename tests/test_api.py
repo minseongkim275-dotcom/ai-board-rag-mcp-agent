@@ -72,6 +72,7 @@ def test_seed_posts_json_is_valid():
     # seed/posts.json 에 글을 추가하다 형식을 틀리면 여기서 잡힌다
     seed.check(json.loads(seed.SEED.read_text(encoding="utf-8")))
     seed.check(json.loads(seed.PROFILE.read_text(encoding="utf-8")))
+    seed.check(json.loads(seed.BLOG.read_text(encoding="utf-8")))
 
 
 @pytest.mark.parametrize("bad", [{"tags": "OS, 스레드"}, {"created_at": "12월 1일"}, {"title": ""}, {"comments": [{"author": "v", "body": "x"}]}])
