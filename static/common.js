@@ -69,12 +69,12 @@ const EXAMPLES = [
 function askForm({ withAgent = false } = {}) {
   const q = el("textarea", { required: true, maxLength: 1000, rows: 3, placeholder: "궁금한 것을 물어보세요", ariaLabel: "질문" });
   const out = el("div", { className: "ai-result", ariaLive: "polite" });
-  const ragBtn = el("button", { type: "submit", className: "btn btn-solid", textContent: "질문하기" });
-  const agentBtn = withAgent ? el("button", { type: "submit", className: "btn", textContent: "Agent 실행" }) : null;
+  const ragBtn = el("button", { type: "submit", className: "btn-primary", textContent: "질문하기" });
+  const agentBtn = withAgent ? el("button", { type: "submit", className: "btn-dark", textContent: "Agent 실행" }) : null;
   agentBtn && (agentBtn.dataset.mode = "agent");
   const chips = el("div", { className: "examples" },
     ...EXAMPLES.map((text) => el("button", { type: "button", textContent: text, onclick: () => { q.value = text; q.focus(); } })));
-  const form = el("form", { className: "form" }, chips, q, el("div", { className: "actions" }, ragBtn, agentBtn));
+  const form = el("form", {}, chips, q, el("div", { className: "form-actions" }, ragBtn, agentBtn));
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const agent = ev.submitter?.dataset.mode === "agent";
