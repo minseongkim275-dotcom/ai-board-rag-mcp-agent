@@ -14,7 +14,7 @@
       <label for="author">작성자</label><input id="author" required maxlength="50" value="김민성">
       <label for="token">관리자 토큰 <span class="muted">(배포 서버에서만 필요)</span></label><input id="token" type="password" autocomplete="off">
       <div class="actions">
-        <button type="button" id="check" class="btn">{{ icon('spark') }} AI로 점검</button>
+        <button type="button" id="check" class="btn">✦ AI로 점검</button>
         <button type="submit" class="btn btn-solid">저장</button>
       </div>
       <div id="msg" aria-live="polite"></div>
@@ -28,7 +28,7 @@
 </section>
 {% endblock %}
 {% block scripts %}
-<script src="{{ asset('common.js') }}"></script>
+<script src="/common.js"></script>
 <script>
   const $ = (x) => document.getElementById(x);
   const draft = () => ({

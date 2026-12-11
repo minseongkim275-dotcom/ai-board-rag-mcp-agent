@@ -9,7 +9,7 @@
 {% endblock %}
 {% block content %}
 <section class="hero wrap" aria-labelledby="hero-title">
-  <p class="eyebrow">00 — FULL-STACK · SYSTEMS · AI</p>
+  <p class="eyebrow">FULL-STACK · SYSTEMS · AI</p>
   <h1 id="hero-title">C로 만든 DB부터<br>Flutter 앱까지,<br><span class="accent">직접 만들고 숫자로 확인합니다.</span></h1>
   <p class="lead">풀스택 개발자 <strong>김민성</strong>입니다. 데이터베이스와 웹 서버를 라이브러리 없이 만들고, 앱 화면부터 서버와 AI 모델까지 혼자 이어 본 경험이 있습니다.</p>
   <dl class="metrics">
@@ -19,14 +19,14 @@
   </dl>
   <div class="actions">
     <a class="btn btn-solid" href="#projects">프로젝트 보기</a>
-    <a class="btn" href="{{ SITE.github }}" target="_blank" rel="noopener">GitHub {{ icon('ext') }}</a>
+    <a class="btn" href="{{ SITE.github }}" target="_blank" rel="noopener">GitHub ↗</a>
     {% if SITE.resume %}<a class="btn" href="{{ SITE.resume }}" target="_blank" rel="noopener">이력서 PDF</a>{% endif %}
     {% if SITE.email %}<a class="btn" href="mailto:{{ SITE.email }}">메일 보내기</a>{% endif %}
   </div>
 </section>
 
 <section class="section wrap" id="projects" aria-labelledby="projects-title">
-  <p class="eyebrow">01 — PROJECTS</p>
+  <p class="eyebrow">PROJECTS</p>
   <h2 id="projects-title">대표 프로젝트</h2>
 
   <article class="feature">
@@ -44,7 +44,7 @@
       </dd></div>
       <div><dt>한계</dt><dd>인덱스를 메모리에만 두어 열 때마다 다시 만듭니다(100만 건 약 78 ms). 인덱스는 <code>id</code> 하나뿐입니다.</dd></div>
     </dl>
-    <p class="links"><a href="https://github.com/minseongkim275-dotcom/mini-dbms" target="_blank" rel="noopener">코드 {{ icon('ext') }}</a></p>
+    <p class="links"><a href="https://github.com/minseongkim275-dotcom/mini-dbms" target="_blank" rel="noopener">코드 ↗</a></p>
   </article>
 
   <article class="feature">
@@ -60,7 +60,7 @@
         </ul>
       </dd></div>
     </dl>
-    <p class="links"><a href="https://github.com/minseongkim275-dotcom/JjikBap" target="_blank" rel="noopener">코드 {{ icon('ext') }}</a></p>
+    <p class="links"><a href="https://github.com/minseongkim275-dotcom/JjikBap" target="_blank" rel="noopener">코드 ↗</a></p>
   </article>
 
   <article class="feature">
@@ -77,23 +77,23 @@
       </dd></div>
       <div><dt>한계</dt><dd>레이아웃 · 페인트 시간은 재지 않아서 "React보다 빠르다"는 주장은 하지 않습니다. 실제 React와의 차이 18가지는 문서로 정리했습니다.</dd></div>
     </dl>
-    <p class="links"><a href="https://github.com/minseongkim275-dotcom/mini-react" target="_blank" rel="noopener">코드 {{ icon('ext') }}</a> <a href="/notes?tag=mini-react">구현 노트</a></p>
+    <p class="links"><a href="https://github.com/minseongkim275-dotcom/mini-react" target="_blank" rel="noopener">코드 ↗</a> <a href="/notes?tag=mini-react">구현 노트</a></p>
   </article>
 
   <h3 class="sub">그 밖의 프로젝트</h3>
   <ul class="rows">
-    <li><b>Mini-Redis</b><span>C · RESP 프로토콜, TTL, AOF 복구, 단일 스레드 이벤트 루프</span><a href="https://github.com/minseongkim275-dotcom/mini-redis" target="_blank" rel="noopener">코드 {{ icon('ext') }}</a></li>
-    <li><b>Web Server + Reverse Proxy</b><span>C · epoll HTTP/1.1, Round-Robin 프록시, 의존성 없는 부하 생성기</span><a href="https://github.com/minseongkim275-dotcom/webserver" target="_blank" rel="noopener">코드 {{ icon('ext') }}</a></li>
+    <li><b>Mini-Redis</b><span>C · RESP 프로토콜, TTL, AOF 복구, 단일 스레드 이벤트 루프</span><a href="https://github.com/minseongkim275-dotcom/mini-redis" target="_blank" rel="noopener">코드 ↗</a></li>
+    <li><b>Web Server + Reverse Proxy</b><span>C · epoll HTTP/1.1, Round-Robin 프록시, 의존성 없는 부하 생성기</span><a href="https://github.com/minseongkim275-dotcom/webserver" target="_blank" rel="noopener">코드 ↗</a></li>
     <li><b>Pintos OS</b><span>C · 우선순위 스케줄링과 donation, 시스템 콜, 가상 메모리</span><a href="/notes?tag=pintos">노트</a></li>
     <li><b>Malloc Lab</b><span>C · 묵시적 → 명시적 가용 리스트 할당기</span><a href="/notes?tag=malloc">노트</a></li>
-    <li><b>PathFinder</b><span>해커톤 · 청년 정책 4,020건 자격 판정 AI 길잡이 · Next.js</span><a href="https://path-finder-flax-alpha.vercel.app/" target="_blank" rel="noopener">데모 {{ icon('ext') }}</a></li>
-    <li><b>Word Meadow</b><span>PWA · 오프라인에서도 되는 토익스피킹 단어장</span><a href="https://minseongkim275-dotcom.github.io/word-meadow/" target="_blank" rel="noopener">써 보기 {{ icon('ext') }}</a></li>
-    <li><b>이 사이트</b><span>Flask · SQLite · 서버 렌더링, 학습 글 RAG · MCP · Agent</span><a href="https://github.com/minseongkim275-dotcom/ai-board-rag-mcp-agent" target="_blank" rel="noopener">코드 {{ icon('ext') }}</a></li>
+    <li><b>PathFinder</b><span>해커톤 · 청년 정책 4,020건 자격 판정 AI 길잡이 · Next.js</span><a href="https://path-finder-flax-alpha.vercel.app/" target="_blank" rel="noopener">데모 ↗</a></li>
+    <li><b>Word Meadow</b><span>PWA · 오프라인에서도 되는 토익스피킹 단어장</span><a href="https://minseongkim275-dotcom.github.io/word-meadow/" target="_blank" rel="noopener">써 보기 ↗</a></li>
+    <li><b>이 사이트</b><span>Flask · SQLite · 서버 렌더링, 학습 글 RAG · MCP · Agent</span><a href="https://github.com/minseongkim275-dotcom/ai-board-rag-mcp-agent" target="_blank" rel="noopener">코드 ↗</a></li>
   </ul>
 </section>
 
 <section class="section wrap" id="experience" aria-labelledby="exp-title">
-  <p class="eyebrow">02 — EXPERIENCE</p>
+  <p class="eyebrow">EXPERIENCE</p>
   <h2 id="exp-title">경력 · 활동</h2>
   <ul class="rows dated">
     <li><time>2026.11</time><b>2026 청년 CAREER FAIR AI 해커톤</b><span>대한상공회의소 · 팀 이쁜사과, PathFinder 출품</span></li>
@@ -128,8 +128,8 @@
 
 <section class="section wrap" id="notes" aria-labelledby="notes-title">
   <div class="sec-head">
-    <div><p class="eyebrow">03 — NOTES</p><h2 id="notes-title">대표 학습 글</h2></div>
-    <a href="/notes">학습 글 {{ post_count }}편 모두 보기 {{ icon('right') }}</a>
+    <div><p class="eyebrow">NOTES</p><h2 id="notes-title">대표 학습 글</h2></div>
+    <a href="/notes">학습 글 {{ post_count }}편 모두 보기 →</a>
   </div>
   <div class="cards">
     {% for p in featured %}{% include "_card.html" %}{% endfor %}
@@ -138,12 +138,11 @@
 </section>
 
 <section class="section wrap contact" aria-labelledby="contact-title">
-  <p class="eyebrow">04 — CONTACT</p>
   <h2 id="contact-title">함께 만들 사람을 찾고 있다면</h2>
   <p>코드는 GitHub에, 만들면서 배운 것은 학습 글에 모두 남겨 두었습니다.</p>
   <div class="actions">
     {% if SITE.email %}<a class="btn btn-solid" href="mailto:{{ SITE.email }}">메일 보내기</a>{% endif %}
-    <a class="btn {% if not SITE.email %}btn-solid{% endif %}" href="{{ SITE.github }}" target="_blank" rel="noopener">GitHub {{ icon('ext') }}</a>
+    <a class="btn {% if not SITE.email %}btn-solid{% endif %}" href="{{ SITE.github }}" target="_blank" rel="noopener">GitHub ↗</a>
     {% if SITE.resume %}<a class="btn" href="{{ SITE.resume }}" target="_blank" rel="noopener">이력서 PDF</a>{% endif %}
   </div>
 </section>
