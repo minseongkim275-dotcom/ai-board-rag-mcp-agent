@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ SITE.name }} | 풀스택 개발자{% endblock %}</title>
+  <meta name="description" content="{% block description %}C로 만든 DB부터 Flutter 앱까지, 직접 만들고 숫자로 확인하는 풀스택 개발자 김민성의 포트폴리오입니다.{% endblock %}">
+  <meta property="og:type" content="{% block og_type %}website{% endblock %}">
+  <meta property="og:title" content="{{ self.title() }}">
+  <meta property="og:description" content="{{ self.description() | trim }}">
+  <meta property="og:url" content="{{ request.url }}">
+  <meta property="og:image" content="{{ url_for('static', filename='og.png', _external=True) }}">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="{{ request.base_url }}">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#f6f6f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
+  <link rel="stylesheet" href="/style.css">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <a class="skip" href="#main">본문으로 건너뛰기</a>
+  {% set path = request.path %}
+  <header class="site-header">
+    <div class="wrap">
+      <a class="logo" href="/">minseong<span>.log</span></a>
+      <nav aria-label="주요 메뉴">
+        <a href="/#projects">Projects</a>
+        <a href="/#experience">Experience</a>
+        <a href="/notes" {% if path.startswith('/notes') %}aria-current="page"{% endif %}>Notes</a>
+        <a href="/ask" {% if path == '/ask' %}aria-current="page"{% endif %}>Ask AI</a>
+        <a class="btn" href="{{ SITE.github }}" target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main">{% block content %}{% endblock %}</main>
+  <footer class="site-footer">
+    <div class="wrap">
+      <span>© 2026 {{ SITE.name }} · Flask · SQLite · RAG · MCP · Agent</span>
+      <span>
+        <a href="{{ SITE.github }}" target="_blank" rel="noopener">GitHub</a>
+        {% if SITE.email %}<a href="mailto:{{ SITE.email }}">Email</a>{% endif %}
+        <a href="/notes">Notes</a>
+      </span>
+    </div>
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

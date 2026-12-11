@@ -7,7 +7,7 @@ AI가 **내 글을 근거로** 답한다. 겉은 프로필 사이트, 속은 과
 ## 역할 분담
 | 영역 | 담당 | 위치 |
 |---|---|---|
-| 게시판 CRUD, DB, seed 로더, 화면 | 뼈대 완성 | `app.py`, `db.py`, `seed.py`, `static/` |
+| 게시판 CRUD, DB, seed 로더, 화면 | 뼈대 완성 | `app.py`, `db.py`, `seed.py`, `templates/`, `static/` |
 | RAG | **직접 구현** | `ai/rag.py` |
 | MCP tools (+ MCP 서버) | **직접 구현** | `ai/mcp_tools.py`, (`mcp_server.py` 새로 만들기) |
 | Agent | **직접 구현** | `ai/agent.py` |
@@ -18,7 +18,8 @@ AI 함수는 지금 `NotImplementedError`를 던진다. Flask가 이를 **501**�
 
 ## 구조
 ```
-브라우저 (static/*.html + common.js, fetch)
+브라우저 ── 읽기 화면은 Flask 가 templates/ 로 그림 (검색·미리보기에 잡히고 JS 없이도 읽힘)
+   │       쓰기·댓글·AI 는 static/common.js 가 fetch 로 /api 호출
    │
    ▼
 Flask app.py ──── db.py ──── SQLite (board.db)
@@ -38,10 +39,10 @@ Flask app.py ──── db.py ──── SQLite (board.db)
 | 경로 | 화면 | 과제 요건 |
 |---|---|---|
 | `/` | 프로필 홈 (소개, 스택, 프로젝트) | 추가 |
-| `/posts.html` | 글 목록: 제목·작성자·태그·작성일 | 게시글 목록 |
-| `/post.html?id=N` | 본문, 댓글, 댓글 작성, AI 요약 버튼 | 게시글 상세 |
-| `/write.html` | 제목·본문·태그 입력, **AI로 점검** 버튼 (중복 가능성, 새 글/댓글 추천, 추천 제목·태그, 관련 글, 사용한 tool), 저장 | 게시글 작성 + 통합 시나리오 |
-| `/ask.html` | 질문 입력 → 답변 + 참고 글 (RAG / Agent 선택) | AI 도우미 |
+| `/notes` (`?tag=`, `?q=`) | 글 목록: 제목·작성자·태그·작성일, 태그·검색 거르기 | 게시글 목록 |
+| `/notes/N` | 본문(마크다운을 서버에서 변환 + nh3 정화), 댓글, 댓글 작성, AI 요약 버튼, "이 글에 대해 묻기" | 게시글 상세 |
+| `/notes/new` | 제목·본문·태그 입력, **AI로 점검** 버튼 (중복 가능성, 새 글/댓글 추천, 추천 제목·태그, 관련 글, 사용한 tool), 저장 | 게시글 작성 + 통합 시나리오 |
+| `/ask` (`?q=`) | 질문 입력 → 답변 + 참고 글 (RAG / Agent 선택) | AI 도우미 |
 
 ## 데이터 모델 (SQLite)
 ```sql
@@ -80,7 +81,10 @@ AI API (라우트는 완료, 안쪽 함수가 직접 구현할 부분)
 
 오류는 항상 `{error: "..."}` 형식이다 (`/api/` 아래 없는 주소·메서드 포함). 400은 입력 오류, 404는 글/주소 없음,
 413은 요청이 너무 큼, 501은 미구현, 502는 AI 요약 tool 이 `{ok:false}`를 돌려줌.
-응답 모양을 바꾸면 `static/` 화면도 같이 고쳐야 한다.
+응답 모양을 바꾸면 `static/common.js` 의 `renderAI` 도 같이 고쳐야 한다.
+
+예전 주소(`/posts.html`, `/post.html?id=N` 등)는 새 주소로 301 이동한다.
+AI 요청(`/api/rag/ask`, `/api/agent/run`, 요약)은 IP당 분당 `AI_PER_MIN`(기본 10)회로 제한되고, 넘으면 429.
 
 ## AI 구현 가이드 (직접 할 부분, 추천 순서)
 **Day 2: LLM 연결과 문서 변환** (`ai/rag.py`)
@@ -103,7 +107,7 @@ AI API (라우트는 완료, 안쪽 함수가 직접 구현할 부분)
 11. 요청 유형 분류 (최소 4개: 질문 답변 / 중복 확인 / 글쓰기 보조 / 댓글 요약 …)
 12. 루프: LLM이 tool 선택 → 실행 → 결과 관찰. `MAX_STEPS`, 같은 tool+같은 입력 반복 금지
 13. tool 실패 이유를 최종 답변에 포함하고, `tools_used`를 반환하고, 실행 로그를 저장
-14. 통합 시나리오: `write.html`의 "AI로 점검" → `draft`를 받아 비슷한 글 검색 → MCP `get_post`로 상세 확인 →
+14. 통합 시나리오: `/notes/new` 의 "AI로 점검" → `draft`를 받아 비슷한 글 검색 → MCP `get_post`로 상세 확인 →
     `suggestion`(중복 가능성, 새 글/댓글 `comment_on`, 개선 제목, 추천 태그) + `sources`(관련 글) + `tools_used`
 
 ## 결정해 둔 것 / 미룬 것

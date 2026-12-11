@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}학습 글{% if tag %} · #{{ tag }}{% endif %} | 김민성{% endblock %}
+{% block description %}크래프톤 정글에서 OS, DB, 네트워크, React, AI를 공부하고 구현하며 정리한 학습 글 {{ total }}편.{% endblock %}
+{% block content %}
+<section class="page wrap">
+  <div class="sec-head">
+    <div><p class="eyebrow">NOTES</p><h1>학습 글</h1></div>
+    <a class="btn" href="/notes/new">글쓰기</a>
+  </div>
+  <form class="search" action="/notes" role="search">
+    <input type="search" name="q" value="{{ q }}" placeholder="제목, 태그로 찾기" aria-label="글 검색">
+    {% if tag %}<input type="hidden" name="tag" value="{{ tag }}">{% endif %}
+    <button class="btn" type="submit">찾기</button>
+  </form>
+  <nav class="tag-filter" aria-label="태그로 거르기">
+    <a href="/notes{% if q %}?q={{ q | urlencode }}{% endif %}" {% if not tag %}aria-current="true"{% endif %}>전체</a>
+    {% for t in tags %}<a href="/notes?tag={{ t | urlencode }}{% if q %}&q={{ q | urlencode }}{% endif %}" {% if t == tag %}aria-current="true"{% endif %}>#{{ t }}</a>{% endfor %}
+  </nav>
+  <p class="muted" aria-live="polite">{{ posts | length }}편{% if tag or q %} / 전체 {{ total }}편{% endif %}</p>
+  <div class="cards">
+    {% set hlevel = 2 %}{% for p in posts %}{% include "_card.html" %}{% else %}<p class="muted">조건에 맞는 글이 없습니다.</p>{% endfor %}
+  </div>
+</section>
+{% endblock %}

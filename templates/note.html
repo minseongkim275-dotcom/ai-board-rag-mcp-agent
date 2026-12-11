@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}{{ post.title }} | 김민성{% endblock %}
+{% block description %}{{ post.body | plain | truncate(150) }}{% endblock %}
+{% block og_type %}article{% endblock %}
+{% block content %}
+<article class="page wrap article">
+  <p><a href="/notes">← 학습 글</a></p>
+  <h1>{{ post.title }}</h1>
+  <p class="meta"><span>{{ post.author }}</span><time datetime="{{ post.created_at }}">{{ post.created_at | date }}</time></p>
+  {% if post.tags %}<p class="tags">{% for t in post.tags %}<a href="/notes?tag={{ t | urlencode }}">#{{ t }}</a>{% endfor %}</p>{% endif %}
+  <div class="prose">{{ post.body | md }}</div>
+
+  <section class="panel" aria-labelledby="ai-title">
+    <h2 id="ai-title">AI 도우미</h2>
+    <div class="actions">
+      <button id="summarize" type="button" class="btn btn-solid">✦ 댓글까지 요약</button>
+      <a class="btn" href="/ask?q={{ ('「' ~ post.title ~ '」에서 핵심이 뭐야?') | urlencode }}">이 글에 대해 묻기</a>
+    </div>
+    <div id="summary" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="c-title">
+    <h2 id="c-title">댓글 <span class="muted" id="c-count">{{ post.comments | length }}</span></h2>
+    <div id="comments" class="comments">
+      {% for c in post.comments %}
+      <div class="comment"><p class="meta"><strong>{{ c.author }}</strong><time>{{ c.created_at | date }}</time></p><p>{{ c.body }}</p></div>
+      {% else %}<p class="muted" id="no-comments">아직 댓글이 없습니다.</p>{% endfor %}
+    </div>
+    <form id="comment-form" class="form">
+      <label for="c-author">작성자</label><input id="c-author" required maxlength="50" autocomplete="name">
+      <label for="c-body">댓글</label><textarea id="c-body" required maxlength="5000" rows="4"></textarea>
+      <div class="actions"><button type="submit" class="btn btn-solid">댓글 작성</button></div>
+      <div id="c-msg" aria-live="polite"></div>
+    </form>
+  </section>
+</article>
+{% endblock %}
+{% block scripts %}
+<script src="/common.js"></script>
+<script>
+  const id = {{ post.id }};
+  const $ = (x) => document.getElementById(x);
+
+  $("summarize").onclick = async (ev) => {
+    ev.target.disabled = true;
+    $("summary").replaceChildren(el("p", { className: "muted", textContent: "요약하고 있어요..." }));
+    try {
+      const r = await api(`/api/posts/${id}/summary`, {});
+      $("summary").replaceChildren(el("div", { className: "answer", textContent: r.summary }));
+    } catch (e) { showError($("summary"), e); }
+    ev.target.disabled = false;
+  };
+
+  $("comment-form").onsubmit = async (ev) => {
+    ev.preventDefault();
+    const btn = ev.submitter;
+    btn.disabled = true;
+    try {
+      const c = await api(`/api/posts/${id}/comments`, { author: $("c-author").value, body: $("c-body").value });
+      $("no-comments")?.remove();
+      $("comments").append(el("div", { className: "comment" },
+        el("p", { className: "meta" }, el("strong", { textContent: c.author }), el("time", { textContent: fmtDate(c.created_at) })),
+        el("p", { textContent: c.body })));
+      $("c-count").textContent = $("comments").children.length;
+      $("c-body").value = "";
+      $("c-msg").replaceChildren();
+    } catch (e) { showError($("c-msg"), e); }
+    btn.disabled = false;
+  };
+</script>
+{% endblock %}

@@ -1,4 +1,6 @@
 flask>=3.0
 python-dotenv>=1.0
+markdown>=3.5
+nh3>=0.2
 pytest>=8.0
 # AI 구현할 때 추가: openai, chromadb 또는 faiss-cpu/numpy, mcp

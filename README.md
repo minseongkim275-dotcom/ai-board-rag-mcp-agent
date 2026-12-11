@@ -10,7 +10,7 @@ python -m venv .venv          # (선택) 폴더 경로에 한글이 있으면 �
 pip install -r requirements.txt
 copy .env.example .env        # macOS/Linux: cp, 그리고 OPENAI_API_KEY 입력
 python seed.py                # seed/posts.json 형식 검사 후 -> board.db
-python app.py                 # http://127.0.0.1:5000
+python app.py                 # http://127.0.0.1:5000  (디버거는 FLASK_DEBUG=1 일 때만)
 python -m pytest              # API 테스트 + seed/posts.json 형식 검사
 ```
 
