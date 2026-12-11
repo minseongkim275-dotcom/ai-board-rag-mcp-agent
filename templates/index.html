@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}김민성 | 시스템부터 서비스까지 직접 만드는 풀스택 개발자{% endblock %}
+{% block head %}
+  <script type="application/ld+json">
+  {"@context": "https://schema.org", "@type": "Person", "name": "김민성", "jobTitle": "풀스택 개발자",
+   "sameAs": ["https://github.com/minseongkim275-dotcom"],
+   "knowsAbout": ["C", "Python", "JavaScript", "Flutter", "FastAPI", "Flask", "운영체제", "데이터베이스", "RAG", "LLM Agent"]}
+  </script>
+{% endblock %}
+{% block content %}
+<section class="hero wrap" aria-labelledby="hero-title">
+  <p class="eyebrow">FULL-STACK · SYSTEMS · AI</p>
+  <h1 id="hero-title">C로 만든 DB부터<br>Flutter 앱까지,<br><span class="accent">직접 만들고 숫자로 확인합니다.</span></h1>
+  <p class="lead">풀스택 개발자 <strong>김민성</strong>입니다. 데이터베이스와 웹 서버를 라이브러리 없이 만들고, 앱 화면부터 서버와 AI 모델까지 혼자 이어 본 경험이 있습니다.</p>
+  <dl class="metrics">
+    <div><dt>100만 건 중 id 조회 · Mini-DBMS</dt><dd>0.002<small>ms</small></dd></div>
+    <div><dt>설계 · 구현한 REST API · 찍밥</dt><dd>49<small>개</small></dd></div>
+    <div><dt>통과한 테스트 · Mini-React</dt><dd>402<small>개</small></dd></div>
+  </dl>
+  <div class="actions">
+    <a class="btn btn-solid" href="#projects">프로젝트 보기</a>
+    <a class="btn" href="{{ SITE.github }}" target="_blank" rel="noopener">GitHub ↗</a>
+    {% if SITE.resume %}<a class="btn" href="{{ SITE.resume }}" target="_blank" rel="noopener">이력서 PDF</a>{% endif %}
+    {% if SITE.email %}<a class="btn" href="mailto:{{ SITE.email }}">메일 보내기</a>{% endif %}
+  </div>
+</section>
+
+<section class="section wrap" id="projects" aria-labelledby="projects-title">
+  <p class="eyebrow">PROJECTS</p>
+  <h2 id="projects-title">대표 프로젝트</h2>
+
+  <article class="feature">
+    <header><h3>Mini-DBMS</h3><span class="muted">크래프톤 정글 · C11 · 외부 라이브러리 없음</span></header>
+    <dl class="story">
+      <div><dt>문제</dt><dd>SQL 문자열이 어떻게 파싱되고, 파일에 저장되고, 인덱스로 다시 찾아지는지 라이브러리 없이 확인하고 싶었습니다.</dd></div>
+      <div><dt>결정</dt><dd>행마다 길이가 다른 CSV 대신 <b>고정 길이 레코드</b>로 저장해 <code>pread</code> 한 번에 원하는 행으로 건너뜁니다. <code>id</code>에는 <b>B+ 트리</b> 인덱스를 두고, 테이블마다 읽기·쓰기 락으로 SELECT끼리는 동시에 실행합니다.</dd></div>
+      <div><dt>결과</dt><dd>
+        <ul class="nums">
+          <li><b>0.002 ms</b> 100만 건에서 id 조회 한 번 (트리 4단계)</li>
+          <li><b>약 9천 배</b> 인덱스 없는 컬럼 전체 탐색(약 18 ms) 대비</li>
+          <li><b>초당 약 53만 행</b> SQL 100만 개 파싱 · 삽입</li>
+        </ul>
+        <p class="cond">측정 조건: <code>make bench</code> 1회, WSL2 Ubuntu 22.04 · gcc 11.4 · 12코어, 파일이 OS 페이지 캐시에 올라온 상태 (디스크 읽기 시간 제외)</p>
+      </dd></div>
+      <div><dt>한계</dt><dd>인덱스를 메모리에만 두어 열 때마다 다시 만듭니다(100만 건 약 78 ms). 인덱스는 <code>id</code> 하나뿐입니다.</dd></div>
+    </dl>
+    <p class="links"><a href="https://github.com/minseongkim275-dotcom/mini-dbms" target="_blank" rel="noopener">코드 ↗</a></p>
+  </article>
+
+  <article class="feature">
+    <header><h3>찍밥 JjikBap</h3><span class="muted">2025 실험실 특화 창업 · Flutter · FastAPI · SQLite · YOLO · KoELECTRA</span></header>
+    <dl class="story">
+      <div><dt>문제</dt><dd>일반 식단 앱은 음식을 검색해 손으로 입력해야 합니다. "점심에 제육볶음 먹었어" 한 줄이나 사진 한 장이면 끝나게 만들고 싶었습니다.</dd></div>
+      <div><dt>결정</dt><dd>사진은 <b>YOLO</b>로 음식을 분류하고, 문장은 <b>KoELECTRA NER</b>와 음식 사전으로 음식 이름을 뽑습니다. 추천은 이미지 · 텍스트 · 영양소를 합친 임베딩의 코사인 유사도에 부족 영양소, 예산, 최근 3일 식사를 반영해 이유와 함께 보여 줍니다.</dd></div>
+      <div><dt>결과</dt><dd>
+        <ul class="nums">
+          <li><b>49개</b> FastAPI REST API를 설계 · 구현</li>
+          <li><b>700종</b> 음식 분류 모델 · <b>800종</b> 음식 사전</li>
+          <li><b>3개 영역</b> Flutter 앱 전체 · 서버 · 모델을 혼자 담당</li>
+        </ul>
+      </dd></div>
+    </dl>
+    <p class="links"><a href="https://github.com/minseongkim275-dotcom/JjikBap" target="_blank" rel="noopener">코드 ↗</a></p>
+  </article>
+
+  <article class="feature">
+    <header><h3>Mini-React</h3><span class="muted">크래프톤 정글 · Vanilla JS · 런타임 의존성 0</span></header>
+    <dl class="story">
+      <div><dt>문제</dt><dd>컴포넌트가 마운트되고, 클릭 한 번에 바뀌고, 사라지기까지 React 안에서 무슨 일이 일어나는지 직접 만들어 보고 싶었습니다.</dd></div>
+      <div><dt>결정</dt><dd>Virtual DOM, diff · patch, Hooks를 직접 구현하고, 리스트 재정렬은 <b>LIS</b>로 꼭 옮겨야 하는 노드만 옮깁니다. 정답지를 HTML 표준 파서로 두고 무작위 HTML을 비교하는 <b>fuzz 테스트</b>를 붙였습니다.</dd></div>
+      <div><dt>결과</dt><dd>
+        <ul class="nums">
+          <li><b>402개</b> 테스트 통과</li>
+          <li><b>0건</b> fuzz 불일치 · 이 과정에서 폼 상태 버그 4개를 찾아 수정</li>
+        </ul>
+        <p class="cond">측정 조건: Node 20(CI) · jsdom 기준</p>
+      </dd></div>
+      <div><dt>한계</dt><dd>레이아웃 · 페인트 시간은 재지 않아서 "React보다 빠르다"는 주장은 하지 않습니다. 실제 React와의 차이 18가지는 문서로 정리했습니다.</dd></div>
+    </dl>
+    <p class="links"><a href="https://github.com/minseongkim275-dotcom/mini-react" target="_blank" rel="noopener">코드 ↗</a> <a href="/notes?tag=mini-react">구현 노트</a></p>
+  </article>
+
+  <h3 class="sub">그 밖의 프로젝트</h3>
+  <ul class="rows">
+    <li><b>Mini-Redis</b><span>C · RESP 프로토콜, TTL, AOF 복구, 단일 스레드 이벤트 루프</span><a href="https://github.com/minseongkim275-dotcom/mini-redis" target="_blank" rel="noopener">코드 ↗</a></li>
+    <li><b>Web Server + Reverse Proxy</b><span>C · epoll HTTP/1.1, Round-Robin 프록시, 의존성 없는 부하 생성기</span><a href="https://github.com/minseongkim275-dotcom/webserver" target="_blank" rel="noopener">코드 ↗</a></li>
+    <li><b>Pintos OS</b><span>C · 우선순위 스케줄링과 donation, 시스템 콜, 가상 메모리</span><a href="/notes?tag=pintos">노트</a></li>
+    <li><b>Malloc Lab</b><span>C · 묵시적 → 명시적 가용 리스트 할당기</span><a href="/notes?tag=malloc">노트</a></li>
+    <li><b>PathFinder</b><span>해커톤 · 청년 정책 4,020건 자격 판정 AI 길잡이 · Next.js</span><a href="https://path-finder-flax-alpha.vercel.app/" target="_blank" rel="noopener">데모 ↗</a></li>
+    <li><b>Word Meadow</b><span>PWA · 오프라인에서도 되는 토익스피킹 단어장</span><a href="https://minseongkim275-dotcom.github.io/word-meadow/" target="_blank" rel="noopener">써 보기 ↗</a></li>
+    <li><b>이 사이트</b><span>Flask · SQLite · 서버 렌더링, 학습 글 RAG · MCP · Agent</span><a href="https://github.com/minseongkim275-dotcom/ai-board-rag-mcp-agent" target="_blank" rel="noopener">코드 ↗</a></li>
+  </ul>
+</section>
+
+<section class="section wrap" id="experience" aria-labelledby="exp-title">
+  <p class="eyebrow">EXPERIENCE</p>
+  <h2 id="exp-title">경력 · 활동</h2>
+  <ul class="rows dated">
+    <li><time>2026.11</time><b>2026 청년 CAREER FAIR AI 해커톤</b><span>대한상공회의소 · 팀 이쁜사과, PathFinder 출품</span></li>
+    <li><time>2026.10 – 11</time><b>산학협력단 학부연구생</b><span>LLM을 활용한 기업 M&amp;A 연구</span></li>
+    <li><time>2026.08 – 진행 중</time><b>크래프톤 정글 SW-AI Lab 13기</b><span>Pintos · DBMS · Redis · React · 웹 서버 직접 구현</span></li>
+    <li><time>2025.09 – 12</time><b>실험실 특화 창업 (RISE)</b><span>찍밥 Full-stack · ML 개발</span></li>
+    <li><time>2025.06 – 11</time><b>대전일자리경제진흥원 리빙랩</b><span>리뷰 · 유동인구 데이터로 소상공인 메뉴 · 홍보 위치 제안</span></li>
+    <li><time>2024.06 – 2026.06</time><b>Data Science 동아리</b><span>Python · 딥러닝 스터디 기획과 진행</span></li>
+  </ul>
+
+  <div class="two">
+    <div>
+      <h3 class="sub">수상</h3>
+      <ul class="rows dated">
+        <li><time>2026.08</time><b>최우수상</b><span>AI 기반 학생 지원 시스템 베타테스터 · 한남대학교</span></li>
+        <li><time>2025.11</time><b>최우수상</b><span>경영정보학과 학술제 · 한남대학교 경상대학</span></li>
+        <li><time>2025.08</time><b>장려상</b><span>시스템 모니터링단 코어체크 · 한남대학교</span></li>
+        <li><time>2025.05</time><b>장려상</b><span>대학생 ERP 아이디어 공모전 · 한국경영정보학회</span></li>
+      </ul>
+    </div>
+    <div>
+      <h3 class="sub">자격</h3>
+      <ul class="rows dated">
+        <li><time>2026.09</time><b>정보처리기사</b><span>한국산업인력공단</span></li>
+        <li><time>2026.07</time><b>빅데이터분석기사</b><span>한국데이터산업진흥원</span></li>
+        <li><time>2026.03</time><b>ADsP</b><span>한국데이터산업진흥원</span></li>
+        <li><time>2025.12</time><b>SQLD</b><span>한국데이터산업진흥원</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="section wrap" id="notes" aria-labelledby="notes-title">
+  <div class="sec-head">
+    <div><p class="eyebrow">NOTES</p><h2 id="notes-title">대표 학습 글</h2></div>
+    <a href="/notes">학습 글 {{ post_count }}편 모두 보기 →</a>
+  </div>
+  <div class="cards">
+    {% for p in featured %}{% include "_card.html" %}{% endfor %}
+  </div>
+  <p class="muted ask-line">학습 글을 근거로 답하는 <a href="/ask">AI 도우미</a>도 만들고 있습니다.</p>
+</section>
+
+<section class="section wrap contact" aria-labelledby="contact-title">
+  <h2 id="contact-title">함께 만들 사람을 찾고 있다면</h2>
+  <p>코드는 GitHub에, 만들면서 배운 것은 학습 글에 모두 남겨 두었습니다.</p>
+  <div class="actions">
+    {% if SITE.email %}<a class="btn btn-solid" href="mailto:{{ SITE.email }}">메일 보내기</a>{% endif %}
+    <a class="btn {% if not SITE.email %}btn-solid{% endif %}" href="{{ SITE.github }}" target="_blank" rel="noopener">GitHub ↗</a>
+    {% if SITE.resume %}<a class="btn" href="{{ SITE.resume }}" target="_blank" rel="noopener">이력서 PDF</a>{% endif %}
+  </div>
+</section>
+{% endblock %}

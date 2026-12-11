@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}AI에게 묻기 | 김민성{% endblock %}
+{% block description %}김민성의 학습 글과 프로필을 근거로 답하는 AI 도우미. 답변마다 참고한 글을 함께 보여줍니다.{% endblock %}
+{% block content %}
+<section class="page wrap narrow">
+  <p class="eyebrow">ASK AI</p>
+  <h1>학습 글에 물어보기</h1>
+  <p class="muted">AI가 제 학습 글과 프로필을 검색해서 근거로 답하고, 참고한 글을 함께 보여줍니다. 근거가 없으면 모른다고 답합니다.
+    아직 만드는 중이라 준비 중 메시지가 나올 수 있어요.</p>
+  <div class="panel" id="ask"></div>
+  <p class="muted small">"질문하기"는 RAG 검색 답변, "Agent 실행"은 질문 유형을 판단해 필요한 tool을 골라 쓰는 Agent입니다. 질문은 1분에 10번까지 받습니다.</p>
+</section>
+{% endblock %}
+{% block scripts %}
+<script src="/common.js"></script>
+<script>
+  const { form, out, q } = askForm({ withAgent: true });
+  document.getElementById("ask").append(form, out);
+  q.value = {{ q | tojson }};
+</script>
+{% endblock %}

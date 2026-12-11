@@ -1,0 +1,6 @@
+<article class="card">
+  <h{{ hlevel | default(3) }}><a href="/notes/{{ p.id }}">{{ p.title }}</a></h{{ hlevel | default(3) }}>
+  <p class="ex">{{ p.excerpt | plain | truncate(120) }}</p>
+  <p class="meta"><span>{{ p.author }}</span><time datetime="{{ p.created_at }}">{{ p.created_at | date }}</time>{% if p.comment_count %}<span>댓글 {{ p.comment_count }}</span>{% endif %}</p>
+  {% if p.tags %}<p class="tags">{% for t in p.tags[:4] %}<a href="/notes?tag={{ t | urlencode }}">#{{ t }}</a>{% endfor %}</p>{% endif %}
+</article>

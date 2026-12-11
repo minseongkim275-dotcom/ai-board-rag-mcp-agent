@@ -14,30 +14,30 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-import seed  # noqa: E402  seed.check() 로 형식 검사 재사용
+import seed
 
 AUTHOR = "김민성"
 HTML_TAG = re.compile(  # 코드 속 <stdio.h> 같은 건 남기고, 블로그용 HTML 태그만 지운다
     r"</?(?:h[1-6]|p|div|span|b|strong|em|i|u|font|center|hr|img|a|sup|sub|ul|ol|li|table|thead|tbody|tr|td|th|"
-    r"figure|figcaption|blockquote|details|summary|mark)\b[^>]*>", re.I)
+    r"figure|figcaption|blockquote|details|summary|mark)\b[^>]*>", re.IGNORECASE)
 
 
 def split_frontmatter(text):
-    m = re.match(r"---\n(.*?)\n---\n?", text, re.S)
+    m = re.match(r"---\n(.*?)\n---\n?", text, re.DOTALL)
     return (m.group(1), text[m.end():]) if m else ("", text)
 
 
 def fm_value(fm, key):
-    m = re.search(rf"^{re.escape(key)}:[ \t]*(.*)$", fm, re.M)
+    m = re.search(rf"^{re.escape(key)}:[ \t]*(.*)$", fm, re.MULTILINE)
     return m.group(1).strip().strip("\"'") if m else ""
 
 
 def fm_tags(fm):
-    m = re.search(r"^tags:[ \t]*\[(.*?)\]", fm, re.M)
+    m = re.search(r"^tags:[ \t]*\[(.*?)\]", fm, re.MULTILINE)
     if m:
         raw = m.group(1).split(",")
     else:
-        m = re.search(r"^tags:[ \t]*\n((?:[ \t]+-.*\n?)+)", fm, re.M)
+        m = re.search(r"^tags:[ \t]*\n((?:[ \t]+-.*\n?)+)", fm, re.MULTILINE)
         raw = re.findall(r"-[ \t]*(.+)", m.group(1)) if m else []
     tags = []
     for t in raw:
@@ -48,13 +48,13 @@ def fm_tags(fm):
 
 
 def clean(body):
-    body = re.sub(r"<br\s*/?>", "\n", body, flags=re.I)
-    body = re.sub(r"<h([1-6])[^>]*>(.*?)</h\1>", lambda m: "#" * int(m.group(1)) + " " + m.group(2), body, flags=re.S | re.I)
+    body = re.sub(r"<br\s*/?>", "\n", body, flags=re.IGNORECASE)
+    body = re.sub(r"<h([1-6])[^>]*>(.*?)</h\1>", lambda m: "#" * int(m.group(1)) + " " + m.group(2), body, flags=re.DOTALL | re.IGNORECASE)
     body = HTML_TAG.sub("", body)
     body = html.unescape(body).replace("\xa0", " ")
     body = re.sub(r"!\[\[[^\]]*\]\]", "", body)  # 이미지/PDF 임베드
     body = re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]*)\]\]", r"\1", body)  # [[노트|별칭]] -> 별칭
-    body = re.sub(r"^(>\s*)\[!\w+\][+-]?\s*", r"\1", body, flags=re.M)  # 콜아웃 표시
+    body = re.sub(r"^(>\s*)\[!\w+\][+-]?\s*", r"\1", body, flags=re.MULTILINE)  # 콜아웃 표시
     body = re.sub(r"[ \t]+\n", "\n", body)
     return re.sub(r"\n{3,}", "\n\n", body).strip()
 
@@ -64,7 +64,7 @@ def to_post(vault, rel):
     fm, body = split_frontmatter(path.read_text(encoding="utf-8").replace("\r\n", "\n"))
 
     title = fm_value(fm, "title")
-    h1 = re.search(r"^# (.+)$", body, re.M)
+    h1 = re.search(r"^# (.+)$", body, re.MULTILINE)
     if not title and h1:
         title = h1.group(1).strip()
         body = body[:h1.start()] + body[h1.end():]

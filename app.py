@@ -1,8 +1,14 @@
 import hmac
 import os
+import re
+import time
+from collections import defaultdict, deque
 
+import markdown
+import nh3
 from dotenv import load_dotenv
-from flask import Flask, g, jsonify, request
+from flask import Flask, abort, g, jsonify, redirect, render_template, request, url_for
+from markupsafe import Markup
 from werkzeug.exceptions import HTTPException
 
 import db
@@ -10,12 +16,42 @@ from ai import agent, mcp_tools, rag
 
 load_dotenv()
 
+# 홈의 "대표 학습 글": 제목 일부로 고른다 (오답 노트 같은 날것의 글은 /notes 에서만 보인다)
+FEATURED_NOTES = ["Pintos Virtual Memory 구현하기", "mini-react 설명 노트", "Reverse Proxy와 TLS"]
+AI_PATHS = ("/api/rag/ask", "/api/agent/run")
+
+
+def render_md(text):
+    """마크다운 → 안전한 HTML. 글은 누구나 쓸 수 있으니 nh3 로 script/onclick 등을 걸러낸다."""
+    return Markup(nh3.clean(markdown.markdown(text, extensions=["tables", "fenced_code", "sane_lists"])))
+
+
+def plain(md):
+    """카드 미리보기용 한 줄 글."""
+    md = re.sub(r"```[\s\S]*?(```|$)", " ", md or "")
+    md = re.sub(r"<[^>]*>", " ", md)
+    md = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", md)
+    return re.sub(r"\s+", " ", re.sub(r"[#>*_`|~-]+", " ", md)).strip()
+
+
+def fmt_date(s):
+    return s[:16].replace("T", " ").replace("-", ".").replace(" 00:00", "")
+
 
 def create_app(db_path=None):
     app = Flask(__name__, static_folder="static", static_url_path="")
     app.config["DB_PATH"] = db_path or os.environ.get("DB_PATH", "board.db")
     app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # 요청 본문 1MB 제한 (넘으면 413)
+    app.config["AI_PER_MIN"] = int(os.environ.get("AI_PER_MIN", "10"))  # IP당 분당 AI 요청 수
     app.json.ensure_ascii = False
+    app.jinja_env.filters.update(md=render_md, plain=plain, date=fmt_date)
+    app.jinja_env.globals["SITE"] = {
+        "name": "김민성",
+        "github": "https://github.com/minseongkim275-dotcom",
+        # 공개 연락처는 코드 대신 .env 로 (비워 두면 버튼이 안 보인다)
+        "email": os.environ.get("SITE_EMAIL", ""),
+        "resume": os.environ.get("SITE_RESUME", ""),
+    }
 
     def conn():
         if "db" not in g:
@@ -42,7 +78,7 @@ def create_app(db_path=None):
     def json_body():
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
-            raise ValueError("요청 본문은 JSON 객체여야 합니다")
+            raise ValueError("요청 본문은 JSON 객체여야 합니다")  # noqa: TRY004 (ValueError 가 400 응답으로 이어진다)
         return data
 
     def tag_list(data):
@@ -58,27 +94,80 @@ def create_app(db_path=None):
     @app.errorhandler(HTTPException)
     def http_error(e):
         # /api 는 없는 주소(404), 잘못된 메서드(405), 너무 큰 요청(413)도 {error} JSON 으로 돌려준다
-        return err(e.name, e.code) if request.path.startswith("/api/") else e
+        if request.path.startswith("/api/"):
+            return err(e.name, e.code)
+        if e.code == 404:
+            return render_template("404.html"), 404
+        return e
 
     @app.errorhandler(NotImplementedError)
     def not_implemented(e):
         app.logger.info("구현 전 AI 함수 호출: %s", e)  # 함수 이름은 서버 로그에만
         return err("AI 기능은 아직 준비 중이에요. 곧 열릴 예정입니다.", 501)
 
+    hits = defaultdict(deque)
+
     @app.before_request
-    def require_admin_for_writes():
-        # ADMIN_TOKEN 이 설정된 서버(배포)에서는 글·댓글 쓰기에 토큰이 필요하다. 로컬에선 비워 두면 그대로 열림
+    def guards():
+        # 1) ADMIN_TOKEN 이 설정된 서버(배포)에서는 글·댓글 쓰기에 토큰이 필요하다. 로컬에선 비워 두면 그대로 열림
         token = os.environ.get("ADMIN_TOKEN")
         if (token and request.method == "POST" and request.path.startswith("/api/posts")
                 and not request.path.endswith("/summary")
                 and not hmac.compare_digest(request.headers.get("X-Admin-Token", ""), token)):
             return err("쓰기 권한이 없습니다", 401)
+        # 2) LLM 을 부르는 요청은 IP당 분당 횟수를 제한한다 (비용·남용 방지)
+        if request.method == "POST" and (request.path in AI_PATHS or request.path.endswith("/summary")):
+            # shortcut: 프로세스 메모리에 기록해 재시작하면 초기화되고 워커끼리 공유 안 됨. 워커를 늘리면 Redis 등으로
+            q, now = hits[request.remote_addr], time.monotonic()
+            while q and now - q[0] > 60:
+                q.popleft()
+            if len(q) >= app.config["AI_PER_MIN"]:
+                return err("질문이 너무 많아요. 1분 뒤에 다시 시도해 주세요.", 429)
+            q.append(now)
 
+    # ---------- 화면 (서버에서 그린다: 검색·미리보기에 잡히고 JS 없이도 읽힌다) ----------
     @app.get("/")
     def home():
-        return app.send_static_file("index.html")
+        posts = db.list_posts(conn())
+        featured = [p for t in FEATURED_NOTES for p in posts if t in p["title"]][:3] or posts[:3]
+        return render_template("index.html", post_count=len(posts), featured=featured)
 
-    # ---------- 게시판 ----------
+    @app.get("/notes")
+    def notes():
+        posts = db.list_posts(conn())
+        counts = defaultdict(int)
+        for p in posts:
+            for t in p["tags"]:
+                counts[t.lower()] += 1
+        top_tags = sorted(counts, key=lambda t: -counts[t])[:18]
+        tag, q = request.args.get("tag", "").strip().lower(), request.args.get("q", "").strip()
+        shown = [p for p in posts
+                 if (not tag or tag in (t.lower() for t in p["tags"]))
+                 and (not q or q.lower() in (p["title"] + " " + " ".join(p["tags"])).lower())]
+        return render_template("notes.html", posts=shown, total=len(posts), tags=top_tags, tag=tag, q=q)
+
+    @app.get("/notes/<int:post_id>")
+    def note(post_id):
+        post = db.get_post(conn(), post_id) or abort(404)
+        return render_template("note.html", post=post)
+
+    @app.get("/notes/new")
+    def write():
+        return render_template("write.html")
+
+    @app.get("/ask")
+    def ask():
+        return render_template("ask.html", q=request.args.get("q", "")[:1000])
+
+    # 예전 주소(.html)로 들어온 링크를 새 주소로
+    @app.get("/<name>.html")
+    def old_pages(name):
+        if name == "post" and request.args.get("id", "").isdigit():
+            return redirect(url_for("note", post_id=int(request.args["id"])), 301)
+        target = {"index": "home", "posts": "notes", "write": "write", "ask": "ask"}.get(name) or abort(404)
+        return redirect(url_for(target, **({"tag": request.args["tag"]} if "tag" in request.args else {})), 301)
+
+    # ---------- 게시판 API (글쓰기·댓글·AI 는 브라우저에서 fetch 로 부른다) ----------
     @app.get("/api/posts")
     def list_posts():
         return jsonify(db.list_posts(conn()))
