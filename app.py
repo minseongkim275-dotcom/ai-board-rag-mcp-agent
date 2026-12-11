@@ -23,7 +23,11 @@ AI_PATHS = ("/api/rag/ask", "/api/agent/run")
 
 def render_md(text):
     """마크다운 → 안전한 HTML. 글은 누구나 쓸 수 있으니 nh3 로 script/onclick 등을 걸러낸다."""
-    return Markup(nh3.clean(markdown.markdown(text, extensions=["tables", "fenced_code", "sane_lists"])))
+    html = nh3.clean(markdown.markdown(text, extensions=["tables", "fenced_code", "sane_lists"]))
+    # 제목 단계 정리: 글이 쓴 단계(#, ###, ...)를 순서대로 h2, h3, ... 로 바꿔 페이지 제목(h1) 아래로 건너뜀 없이 잇는다
+    used = sorted({int(n) for n in re.findall(r"<h([1-6])>", html)})
+    level = {str(old): str(min(new, 6)) for new, old in enumerate(used, start=2)}
+    return Markup(re.sub(r"<(/?)h([1-6])>", lambda m: f"<{m[1]}h{level[m[2]]}>", html))
 
 
 def plain(md):

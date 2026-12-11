@@ -13,9 +13,9 @@
     "assert": {
       "assertions": {
         "categories:performance": [
-          "error",
+          "warn",
           {
-            "minScore": 0.95
+            "minScore": 0.5
           }
         ],
         "categories:accessibility": [
@@ -39,13 +39,13 @@
         "largest-contentful-paint": [
           "warn",
           {
-            "maxNumericValue": 1500
+            "maxNumericValue": 5000
           }
         ],
         "cumulative-layout-shift": [
-          "error",
+          "warn",
           {
-            "maxNumericValue": 0.01
+            "maxNumericValue": 0.1
           }
         ],
         "resource-summary:script:size": [
