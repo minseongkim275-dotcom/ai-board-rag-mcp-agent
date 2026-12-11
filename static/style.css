@@ -86,7 +86,7 @@ a.tag:hover { background: #e2e7fb; color: var(--deep); }
 section { position: relative; }
 .band { background: #fff; padding: 130px 0; }
 .band.gray { background: var(--bg); }
-.statement { text-align: right; font: 600 clamp(34px, 4.6vw, 60px)/1.18 var(--en); letter-spacing: -.035em; margin: 0 0 56px; }
+.statement { text-wrap: balance; text-align: right; font: 600 clamp(34px, 4.6vw, 60px)/1.18 var(--en); letter-spacing: -.035em; margin: 0 0 56px; }
 .statement-ko { font-size: clamp(22px, 2.4vw, 30px); font-weight: 500; line-height: 1.55; margin: 0 0 80px; }
 .statement-ko em { font-style: normal; font-weight: 700; color: var(--blue); }
 .sec-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 40px; }

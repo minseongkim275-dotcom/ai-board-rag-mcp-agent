@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>김민성 | 시스템을 직접 만들며 이해하는 백엔드 · AI 개발자</title>
+  <title>김민성 | 시스템부터 서비스까지 직접 만드는 풀스택 개발자</title>
   <meta name="description" content="DBMS, Redis, React, 웹 서버, OS를 C와 JavaScript로 직접 구현해 온 개발자 김민성의 포트폴리오. AI가 제 학습 글을 근거로 질문에 답합니다.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="김민성 | 시스템을 직접 만들며 이해하는 개발자">
+  <meta property="og:title" content="김민성 | 시스템부터 서비스까지 직접 만드는 풀스택 개발자">
   <meta property="og:description" content="Mini-DBMS · Mini-Redis · Mini-React · Pintos · 찍밥. 직접 만들고, 숫자로 확인하고, 글로 남깁니다.">
   <meta property="og:image" content="/og.png">
   <meta name="twitter:card" content="summary_large_image">
@@ -22,9 +22,9 @@
     "@context": "https://schema.org",
     "@type": "Person",
     "name": "김민성",
-    "jobTitle": "백엔드 · AI 개발자",
+    "jobTitle": "풀스택 개발자",
     "sameAs": ["https://github.com/minseongkim275-dotcom"],
-    "knowsAbout": ["C", "Python", "FastAPI", "Flask", "운영체제", "데이터베이스", "RAG", "LLM Agent"]
+    "knowsAbout": ["C", "Python", "JavaScript", "Flutter", "FastAPI", "Flask", "운영체제", "데이터베이스", "RAG", "LLM Agent"]
   }
   </script>
 </head>
@@ -37,17 +37,17 @@
       <div class="deco ring-grad" aria-hidden="true"></div>
       <div class="deco blob" style="left:-180px;top:120px" aria-hidden="true"></div>
       <div class="wrap hero-grid">
-        <div class="hero-copy reveal">
-          <p class="eyebrow">BACKEND · SYSTEMS · AI</p>
-          <p class="hero-lead">커널부터 LLM까지 직접 만들며 이해하는 개발자,<br><strong>김민성</strong>입니다.</p>
+        <div class="hero-copy">
+          <p class="eyebrow">FULL-STACK · SYSTEMS · AI</p>
+          <p class="hero-lead">C로 만든 DB부터 Flutter 앱까지, 직접 만들며 이해하는 풀스택 개발자<br><strong>김민성</strong>입니다.</p>
           <h1 class="hero-title" id="hero-title"><span>구현하며 이해하고,</span><span>숫자로 증명하다</span></h1>
           <div class="hero-cta">
             <a class="pill-btn btn-dark" href="#projects">프로젝트 보기</a>
-            <a class="pill-btn" href="ask.html">✦ AI에게 저에 대해 묻기</a>
-            <a class="pill-btn ghost" href="https://github.com/minseongkim275-dotcom" target="_blank" rel="noopener">GitHub ↗</a>
+            <a class="pill-btn" href="https://github.com/minseongkim275-dotcom" target="_blank" rel="noopener">GitHub ↗</a>
+            <a class="pill-btn ghost" href="#experience">경력 · 수상 보기</a>
           </div>
         </div>
-        <div class="hero-cards reveal">
+        <div class="hero-cards">
           <article class="glass-card">
             <div class="glass-top">
               <span class="check" aria-hidden="true">✓</span>
@@ -67,8 +67,8 @@
               <strong>AI ASSIST</strong>
             </div>
             <div class="glass-links">
-              <a href="ask.html">RAG로 질문하기</a>
               <a href="posts.html">학습 기록 보기</a>
+              <a href="ask.html">AI 도우미 · 준비 중</a>
             </div>
           </article>
         </div>
@@ -81,12 +81,12 @@
       <div class="deco blob" style="right:-160px;top:-120px" aria-hidden="true"></div>
       <div class="wrap">
         <h2 class="statement reveal">Build it to Understand it,<br>Measure it to Prove it</h2>
-        <p class="statement-ko reveal"><em>데이터베이스, 웹 서버, 운영체제</em>를 직접 만들고,<br>벤치마크와 테스트로 확인한 뒤,<br>막혔던 지점을 글로 남깁니다.</p>
+        <p class="statement-ko reveal"><em>데이터베이스, 웹 서버, 운영체제부터 앱까지</em> 직접 만들고,<br>벤치마크와 테스트로 확인한 뒤,<br>막혔던 지점을 글로 남깁니다.</p>
         <div class="stats reveal">
-          <div class="stat"><p>처음부터 직접 구현한 시스템<br><span class="muted">DBMS · Redis · React · 웹 서버 · OS · malloc</span></p><span class="num"><b data-count="6">6</b><small>개</small></span></div>
-          <div class="stat"><p>정리한 학습 글<br><span class="muted">이 사이트 AI의 검색 대상</span></p><span class="num"><b id="stat-posts" data-count="0">0</b><small>편</small></span></div>
-          <div class="stat"><p>국가 · 민간 자격증<br><span class="muted">정보처리기사 · 빅데이터분석기사 외</span></p><span class="num"><b data-count="5">5</b><small>개</small></span></div>
-          <div class="stat hl"><p>공모전 · 학술제 수상<br><span>최우수상 2 · 장려상 2</span></p><span class="num"><b data-count="4">4</b><small>회</small></span></div>
+          <div class="stat"><p>100만 건 중 id 조회<br><span class="muted">Mini-DBMS · B+ 트리 인덱스</span></p><span class="num"><b>0.002</b><small>ms</small></span></div>
+          <div class="stat"><p>설계 · 구현한 REST API<br><span class="muted">찍밥 · FastAPI</span></p><span class="num"><b data-count="49">49</b><small>개</small></span></div>
+          <div class="stat"><p>통과한 테스트<br><span class="muted">Mini-React · fuzz 불일치 0건</span></p><span class="num"><b data-count="402">402</b><small>개</small></span></div>
+          <div class="stat hl"><p>정리한 학습 글<br><span>이 사이트 AI의 검색 대상</span></p><span class="num"><b id="stat-posts">0</b><small>편</small></span></div>
         </div>
       </div>
     </section>
@@ -101,7 +101,7 @@
             <p>SQL을 파싱해 B+ 트리로 찾아오는 DBMS, RESP 프로토콜로 말하는 Redis, epoll로 연결을 받는 웹 서버를 외부 라이브러리 없이 C로 만들었습니다.
               만든 뒤에는 <strong>벤치마크와 테스트</strong>로 확인합니다. 100만 건에서 인덱스 조회가 전체 탐색보다 약 9천 배 빠른 이유를 숫자로 설명할 수 있을 때까지요.</p>
             <p>서비스 쪽에서는 Flutter 앱과 FastAPI 서버, 음식 인식 모델을 혼자 연결해 AI 식단 앱 <strong>찍밥</strong>을 만들었고,
-              지금은 LLM이 <strong>근거를 갖고</strong> 답하게 만드는 RAG · Tool · Agent 구조에 집중하고 있습니다.</p>
+              화면부터 서버, 모델까지 한 사람이 끝까지 잇는 풀스택 개발을 지향합니다. 지금은 LLM이 <strong>근거를 갖고</strong> 답하게 만드는 RAG · Tool · Agent 구조에 집중하고 있습니다.</p>
           </div>
           <div class="cards-2 reveal">
             <div class="soft-card"><h3>만들어서 이해합니다</h3><p>개념을 읽는 데서 멈추지 않고 작은 크기로 직접 구현합니다. 코드가 어떻게 바뀌었는지는 "코드 변천사"로, 틀린 문제는 오답 노트로 남깁니다.</p></div>
@@ -112,9 +112,9 @@
 
         <h3 class="sub-title reveal" id="experience">경력 · 활동</h3>
         <ol class="timeline reveal" aria-label="경력과 활동">
+          <li><time>2026.11</time><div><strong>2026 청년 CAREER FAIR AI 해커톤 · 대한상공회의소</strong><span class="muted">팀 이쁜사과 · AI 정책 길잡이 PathFinder 출품</span></div><span class="badge">해커톤</span></li>
           <li><time>2026.10 – 2026.11</time><div><strong>산학협력단 학부연구생</strong><span class="muted">LLM을 활용한 기업 M&amp;A 연구, 연구노트 작성</span></div><span class="badge">연구</span></li>
           <li><time>2026.08 – 2027.01</time><div><strong>크래프톤 정글 SW-AI Lab 13기</strong><span class="muted">Pintos · mini-DBMS · mini-Redis · mini-React · 웹 서버 직접 구현</span></div><span class="badge live">진행 중</span></li>
-          <li><time>2026.11</time><div><strong>2026 청년 CAREER FAIR AI 해커톤 · 대한상공회의소</strong><span class="muted">팀 이쁜사과 · AI 정책 길잡이 PathFinder 출품</span></div><span class="badge">해커톤</span></li>
           <li><time>2025.09 – 2025.12</time><div><strong>2025 실험실 특화 창업 (RISE 사업) · Full-stack · ML 개발</strong><span class="muted">AI 식단 기록 앱 찍밥: Flutter 앱, FastAPI API 49개, 음식 분류 모델</span></div><span class="badge">창업</span></li>
           <li><time>2025.06 – 2025.11</time><div><strong>대전일자리경제진흥원 리빙랩 프로젝트</strong><span class="muted">네이버 플레이스 리뷰 + 공공 유동인구 데이터로 소상공인 메뉴 · 홍보 위치 제안</span></div><span class="badge">데이터</span></li>
           <li><time>2024.06 – 2026.06</time><div><strong>Data Science 동아리</strong><span class="muted">Python · 딥러닝 스터디 수업 기획과 진행</span></div><span class="badge">동아리</span></li>
@@ -176,8 +176,8 @@
             </div>
             <dl class="metrics">
               <div><dt>설계 · 구현한 REST API</dt><dd>49<small>개</small></dd></div>
-              <div><dt>입력 방식</dt><dd>사진 · 문장</dd></div>
-              <div><dt>담당</dt><dd>앱 · 서버 · 모델</dd></div>
+              <div><dt>직접 붙인 AI 모델</dt><dd>2<small>종 · YOLO · KoELECTRA</small></dd></div>
+              <div><dt>혼자 맡은 영역</dt><dd>3<small>개 · 앱 · 서버 · 모델</small></dd></div>
             </dl>
           </article>
         </div>
@@ -291,7 +291,7 @@
     <!-- 7. 최근 글 -->
     <section class="band gray" id="notes" aria-labelledby="notes-title">
       <div class="wrap">
-        <div class="sec-head reveal"><div><p class="eyebrow">RECENT NOTES</p><h2 id="notes-title">차곡차곡 쌓이는 기록</h2></div><a class="more" href="posts.html">전체 보기 →</a></div>
+        <div class="sec-head reveal"><div><p class="eyebrow">RECENT NOTES</p><h2 id="notes-title">대표 학습 글</h2></div><a class="more" href="posts.html">전체 보기 →</a></div>
         <div class="notes" id="recent" aria-live="polite"></div>
       </div>
     </section>
@@ -300,10 +300,10 @@
     <section class="band" id="contact" aria-label="연락과 질문">
       <div class="wrap">
         <div class="cta reveal">
-          <div><h2>저에 대해 궁금한 게 있나요?</h2><p id="cta-text">AI가 제가 쓴 학습 글을 근거로 답하고, 참고한 글을 함께 보여드려요.</p></div>
-          <div class="cta-actions">
-            <a class="pill-btn" href="ask.html">AI에게 물어보기 →</a>
-            <a class="pill-btn ghost-light" href="https://github.com/minseongkim275-dotcom" target="_blank" rel="noopener">GitHub ↗</a>
+          <div><h2>함께 만들 사람을 찾고 있다면</h2><p id="cta-text">코드는 GitHub에, 만들면서 배운 것은 학습 글에 모두 남겨 두었습니다.</p></div>
+          <div class="cta-actions" id="contact-actions">
+            <a class="pill-btn" href="https://github.com/minseongkim275-dotcom" target="_blank" rel="noopener">GitHub ↗</a>
+            <a class="pill-btn ghost-light" href="posts.html">학습 글 보기</a>
           </div>
         </div>
       </div>
@@ -313,11 +313,17 @@
   <script src="common.js"></script>
   <script>
     reveal();
+    const FEATURED_NOTES = ["Pintos Virtual Memory 구현하기", "mini-react 설명 노트", "Reverse Proxy와 TLS"];
 
     // 숫자 카드: 화면에 들어올 때 한 번 올라간다
     const stats = document.querySelector(".stats");
-    const runCount = () => stats.querySelectorAll("[data-count]").forEach((n) => countUp(n, +n.dataset.count));
-    new IntersectionObserver((es, io) => es[0].isIntersecting && (runCount(), io.disconnect()), { threshold: .3 }).observe(stats);
+    new IntersectionObserver((es, io) => es[0].isIntersecting && (stats.querySelectorAll("[data-count]")
+      .forEach((n) => countUp(n, +n.dataset.count)), io.disconnect()), { threshold: .3 }).observe(stats);
+
+    // 연락처: common.js 의 SITE 에 값이 있을 때만 보인다
+    const contact = document.getElementById("contact-actions");
+    if (SITE.email) contact.prepend(el("a", { className: "pill-btn", href: `mailto:${SITE.email}`, textContent: "메일 보내기" }));
+    if (SITE.resume) contact.append(el("a", { className: "pill-btn ghost-light", href: SITE.resume, target: "_blank", rel: "noopener", textContent: "이력서 PDF" }));
 
     // 프로젝트 분류
     document.querySelectorAll("[data-filter]").forEach((btn) => btn.onclick = () => {
@@ -330,13 +336,13 @@
     });
 
     api("/api/posts").then((posts) => {
+      // 홈에는 고른 글만. 시험 오답 같은 날것의 노트는 Notes 에서만 보인다
+      const picks = FEATURED_NOTES.map((t) => posts.find((p) => p.title.includes(t))).filter(Boolean);
       document.getElementById("recent").replaceChildren(...(posts.length
-        ? posts.slice(0, 6).map(postCard)
+        ? (picks.length ? picks : posts.slice(0, 3)).map(postCard)
         : [el("p", { className: "muted", textContent: "아직 글이 없습니다." })]));
       const n = document.getElementById("stat-posts");
-      n.dataset.count = posts.length;
       n.textContent = posts.length;
-      document.getElementById("cta-text").textContent = `AI가 제가 쓴 학습 글 ${posts.length}편을 근거로 답하고, 참고한 글을 함께 보여드려요.`;
     }).catch((e) => showError(document.getElementById("recent"), e));
   </script>
 </body>

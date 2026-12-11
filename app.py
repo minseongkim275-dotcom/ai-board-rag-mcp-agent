@@ -1,3 +1,4 @@
+import hmac
 import os
 
 from dotenv import load_dotenv
@@ -61,7 +62,17 @@ def create_app(db_path=None):
 
     @app.errorhandler(NotImplementedError)
     def not_implemented(e):
-        return err(f"아직 구현되지 않았습니다: {e}", 501)
+        app.logger.info("구현 전 AI 함수 호출: %s", e)  # 함수 이름은 서버 로그에만
+        return err("AI 기능은 아직 준비 중이에요. 곧 열릴 예정입니다.", 501)
+
+    @app.before_request
+    def require_admin_for_writes():
+        # ADMIN_TOKEN 이 설정된 서버(배포)에서는 글·댓글 쓰기에 토큰이 필요하다. 로컬에선 비워 두면 그대로 열림
+        token = os.environ.get("ADMIN_TOKEN")
+        if (token and request.method == "POST" and request.path.startswith("/api/posts")
+                and not request.path.endswith("/summary")
+                and not hmac.compare_digest(request.headers.get("X-Admin-Token", ""), token)):
+            return err("쓰기 권한이 없습니다", 401)
 
     @app.get("/")
     def home():
@@ -124,4 +135,4 @@ def create_app(db_path=None):
 
 
 if __name__ == "__main__":
-    create_app().run(debug=True)
+    create_app().run(debug=os.environ.get("FLASK_DEBUG") == "1")  # 디버거는 원격 코드 실행 구멍이라 로컬에서만 켠다

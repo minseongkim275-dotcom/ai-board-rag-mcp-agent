@@ -6,12 +6,16 @@ const SITE = {
   github: "https://github.com/minseongkim275-dotcom",
   // TODO: 티스토리 주소가 있으면 넣기. 비워 두면 꼬리에 안 보인다
   blog: "",
+  email: "",   // 공개해도 되는 메일 주소를 넣으면 홈 연락 영역에 "메일 보내기"가 생긴다
+  resume: "",  // 이력서 PDF 주소 (예: "/resume.pdf")
+  aiReady: false, // RAG 를 구현하면 true: 떠 있는 "AI에게 물어보기" 버튼이 나타난다
 };
 
 async function api(path, body) {
   const opts = body === undefined ? {} : {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    // 배포 서버에 ADMIN_TOKEN 이 걸려 있으면 글쓰기 화면에서 저장한 토큰으로 쓰기 요청을 통과한다
+    headers: { "Content-Type": "application/json", "X-Admin-Token": localStorage.getItem("adminToken") || "" },
     body: JSON.stringify(body),
   };
   const res = await fetch(path, opts);
@@ -143,7 +147,7 @@ function mountChrome() {
         if (href === here) a.setAttribute("aria-current", "page");
         return a;
       }),
-      el("a", { className: "pill-btn", href: "write.html", textContent: "글쓰기" }))));
+      el("a", { className: "pill-btn", href: SITE.github, target: "_blank", rel: "noopener", textContent: "GitHub ↗" }))));
 
   const footer = el("footer", { className: "site-footer" }, el("div", { className: "wrap" },
     el("span", { textContent: `© ${new Date().getFullYear()} ${SITE.name} · Flask + RAG · MCP · Agent` }),
@@ -155,7 +159,7 @@ function mountChrome() {
   // 떠 있는 "AI에게 물어보기" 서랍 (ask.html 에서는 페이지 자체가 질문 화면이라 생략)
   const extras = [el("button", { className: "fab-top", type: "button", ariaLabel: "맨 위로", textContent: "↑",
     onclick: () => scrollTo({ top: 0 }) })];
-  if (here !== "ask.html") {
+  if (SITE.aiReady && here !== "ask.html") {
     const { form, out } = askForm();
     const drawer = el("aside", { className: "ask-drawer", hidden: true, ariaLabel: "AI에게 물어보기" },
       el("div", { className: "head" }, el("strong", { textContent: "AI에게 물어보기" }),
