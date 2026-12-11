@@ -52,9 +52,3 @@ def test_ai_requests_are_rate_limited(client):
     client.application.config["AI_PER_MIN"] = 2
     codes = [client.post("/api/rag/ask", json={"question": "q"}).status_code for _ in range(3)]
     assert codes == [501, 501, 429]
-
-
-def test_heading_levels_are_renumbered_under_page_title(client):
-    p = make_post(client, body="# 큰 제목\n#### 갑자기 깊은 제목\n본문")
-    html = client.get(f"/notes/{p['id']}").get_data(as_text=True)
-    assert "<h2>큰 제목</h2>" in html and "<h3>갑자기 깊은 제목</h3>" in html

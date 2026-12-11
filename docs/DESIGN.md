@@ -44,8 +44,6 @@ Flask app.py ──── db.py ──── SQLite (board.db)
 | `/notes/new` | 제목·본문·태그 입력, **AI로 점검** 버튼 (중복 가능성, 새 글/댓글 추천, 추천 제목·태그, 관련 글, 사용한 tool), 저장 | 게시글 작성 + 통합 시나리오 |
 | `/ask` (`?q=`) | 질문 입력 → 답변 + 참고 글 (RAG / Agent 선택) | AI 도우미 |
 
-화면 디자인: `design-system/minseong-log/MASTER.md` (UI UX Pro Max 로 만든 Brutalism · 모노크롬 + 파란 강조) 를 따르고, 이 사이트에서 바꾼 점은 같은 폴더 `NOTES.md` 에 있다. 실제 값은 `static/style.css` 맨 위 토큰.
-
 ## 데이터 모델 (SQLite)
 ```sql
 posts(id, title, body, author, tags /* JSON 배열 문자열 */, created_at)

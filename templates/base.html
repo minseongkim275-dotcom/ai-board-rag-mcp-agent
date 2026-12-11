@@ -13,9 +13,9 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="{{ request.base_url }}">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
-  <link rel="stylesheet" href="{{ asset('style.css') }}">
+  <meta name="theme-color" content="#f6f6f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111318" media="(prefers-color-scheme: dark)">
+  <link rel="stylesheet" href="/style.css">
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -29,7 +29,7 @@
         <a href="/#experience">Experience</a>
         <a href="/notes" {% if path.startswith('/notes') %}aria-current="page"{% endif %}>Notes</a>
         <a href="/ask" {% if path == '/ask' %}aria-current="page"{% endif %}>Ask AI</a>
-        <a class="btn" href="{{ SITE.github }}" target="_blank" rel="noopener">GitHub {{ icon('ext') }}</a>
+        <a class="btn" href="{{ SITE.github }}" target="_blank" rel="noopener">GitHub ↗</a>
       </nav>
     </div>
   </header>
