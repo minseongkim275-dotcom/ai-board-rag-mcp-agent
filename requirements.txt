@@ -3,4 +3,5 @@ python-dotenv>=1.0
 markdown>=3.5
 nh3>=0.2
 pytest>=8.0
-# AI 구현할 때 추가: openai, chromadb 또는 faiss-cpu/numpy, mcp
+numpy>=1.26      # RAG 벡터 검색 (코사인 유사도)
+mcp>=2.0         # mcp_server.py (MCP 프로토콜 서버)

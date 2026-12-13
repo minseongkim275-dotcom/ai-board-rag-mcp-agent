@@ -1,47 +1,40 @@
-"""RAG 검색 정답률: 질문마다 기대하는 글이 참고 글 상위 3개 안에 드는지. rag.ask 를 구현하기 전에는 건너뛴다.
-실행: pytest tests/test_rag_eval.py -s  (OPENAI_API_KEY 등 .env 필요)"""
-import json
+"""RAG 평가 (실제 LLM 호출). API 키가 없으면 건너뛴다. CI 에서는 키가 없어 건너뛴다.
+실행: pytest tests/test_rag_eval.py -s   (자세한 표는 python scripts/eval_rag.py)"""
+import os
+import sys
 from pathlib import Path
 
 import pytest
+from dotenv import load_dotenv
 
-import db
-from ai import rag
-
-SEED = Path(__file__).resolve().parent.parent / "seed"
-# (질문, 기대하는 글 제목의 일부)
-CASES = [
-    ("김민성은 어떤 프로젝트를 했나요?", "김민성 프로필"),
-    ("priority donation은 어떻게 구현했나?", "Pintos"),
-    ("가상 메모리에서 페이지 폴트는 어떻게 처리했나?", "Virtual Memory"),
-    ("mini-react에서 diff는 어떻게 동작하나?", "mini-react"),
-    ("리버스 프록시와 TLS의 관계는?", "Reverse Proxy"),
-    ("MNIST 신경망은 어떻게 학습하나?", "MNIST"),
-    ("malloc 가용 리스트는 어떻게 관리했나?", "malloc"),
-    ("세마포어와 뮤텍스의 차이는?", "오답"),
-    ("리액트 훅은 무엇인가?", "리액트"),
-    ("gpt-lab 코드는 어떤 흐름인가?", "gpt-lab"),
-]
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+load_dotenv(ROOT / ".env")
+pytestmark = [pytest.mark.live, pytest.mark.skipif(not (os.environ.get("OPENAI_API_KEY") or os.environ.get("GEMINI_API_KEY")), reason="LLM API 키 없음")]
 
 
 @pytest.fixture(scope="module")
-def conn(tmp_path_factory):
-    c = db.connect(str(tmp_path_factory.mktemp("rag") / "eval.db"))
-    for p in json.loads((SEED / "posts.json").read_text(encoding="utf-8")) + json.loads((SEED / "profile.json").read_text(encoding="utf-8")):
-        db.create_post(c, p["title"], p["body"], p["author"], p.get("tags", []), p["created_at"])
-    return c
+def conn():
+    import eval_rag
+    return eval_rag.open_eval_db()
 
 
-def test_top3_hit_rate(conn):
-    hits = 0
-    for q, want in CASES:
-        try:
-            res = rag.ask(conn, q)
-        except NotImplementedError:
-            pytest.skip("rag.ask 구현 전")
-        top = [s["title"] for s in res["sources"][:3]]
-        ok = any(want.lower() in t.lower() for t in top)
-        hits += ok
-        print(f"{'O' if ok else 'X'} {q} -> {top}")
-    print(f"top-3 적중 {hits}/{len(CASES)}")
-    assert hits >= 8
+def test_stage1_storage(conn):
+    import eval_rag
+    r = eval_rag.stage1(conn)
+    assert r["expect"] == r["stored"] and r["same_cos"] > 0.99
+
+
+def test_stage2_retrieval(conn):
+    import eval_rag
+
+    from ai import rag
+    r = eval_rag.stage2(conn)
+    eval_rag.print_stage2(r)
+    assert r["recall"][3] >= 0.85
+    assert max(r["neg_top"]) < rag.MIN_SCORE <= min(r["pos_top"])  # 기준값이 관련 / 무관 질문을 가른다
+
+
+def test_stage3_grounding(conn):
+    import eval_rag
+    assert eval_rag.stage3(conn) >= len(eval_rag.CASES) - 1

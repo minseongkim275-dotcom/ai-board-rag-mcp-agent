@@ -50,11 +50,23 @@ def check(posts):
                              "comments는 [{author, body, created_at}], created_at은 2026-12-01T21:00:00 형식이어야 합니다")
 
 
-if __name__ == "__main__":
-    load_dotenv()  # app.py 와 같은 DB_PATH 를 쓰도록
+def load_all():
+    """seed 파일 전부(옵시디언 · 블로그 · 프로필 + 댓글)를 날짜순으로."""
     posts = sorted((p for f in (SEED, BLOG, PROFILE) if f.exists() for p in json.loads(f.read_text(encoding="utf-8"))),
                    key=lambda p: p["created_at"])
-    posts = with_comments(posts)
+    return with_comments(posts)
+
+
+def insert(conn, posts):
+    for p in posts:
+        post = db.create_post(conn, p["title"], p["body"], p["author"], p.get("tags", []), p["created_at"])
+        for c in p.get("comments", []):
+            db.add_comment(conn, post["id"], c["author"], c["body"], c["created_at"])
+
+
+if __name__ == "__main__":
+    load_dotenv()  # app.py 와 같은 DB_PATH 를 쓰도록
+    posts = load_all()
     check(posts)  # 잘못된 글이 있으면 DB를 건드리기 전에 멈춘다
 
     conn = db.connect(os.environ.get("DB_PATH", "board.db"))
@@ -66,8 +78,5 @@ if __name__ == "__main__":
     if conn.execute("SELECT COUNT(*) FROM posts").fetchone()[0]:
         sys.exit("이미 글이 있습니다. 다시 넣으려면 --reset")
 
-    for p in posts:
-        post = db.create_post(conn, p["title"], p["body"], p["author"], p.get("tags", []), p["created_at"])
-        for c in p.get("comments", []):
-            db.add_comment(conn, post["id"], c["author"], c["body"], c["created_at"])
+    insert(conn, posts)
     print(f"{len(posts)}개 글을 넣었습니다" + ("" if len(posts) >= 30 else f" (과제 요건 30개까지 {30 - len(posts)}개 남음)"))

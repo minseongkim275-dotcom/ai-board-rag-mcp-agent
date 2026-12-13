@@ -51,7 +51,7 @@ def test_missing_page_and_old_urls(client):
 def test_ai_requests_are_rate_limited(client):
     client.application.config["AI_PER_MIN"] = 2
     codes = [client.post("/api/rag/ask", json={"question": "q"}).status_code for _ in range(3)]
-    assert codes == [501, 501, 429]
+    assert codes == [200, 200, 429]  # 글이 없으니 근거 부족 답(200) 두 번, 세 번째는 제한
 
 
 def test_heading_levels_are_renumbered_under_page_title(client):

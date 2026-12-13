@@ -8,13 +8,13 @@ AI가 **내 글을 근거로** 답한다. 겉은 프로필 사이트, 속은 과
 | 영역 | 담당 | 위치 |
 |---|---|---|
 | 게시판 CRUD, DB, seed 로더, 화면 | 뼈대 완성 | `app.py`, `db.py`, `seed.py`, `templates/`, `static/` |
-| RAG | **직접 구현** | `ai/rag.py` |
-| MCP tools (+ MCP 서버) | **직접 구현** | `ai/mcp_tools.py`, (`mcp_server.py` 새로 만들기) |
+| RAG | 구현 완료 (평가: `scripts/eval_rag.py`) | `ai/rag.py`, `ai/llm.py` |
+| MCP tools (+ MCP 서버) | 구현 완료 | `ai/mcp_tools.py`, `mcp_server.py` |
 | Agent | **직접 구현** | `ai/agent.py` |
 | seed 글 30개 | **직접 작성** (실제 공부한 내용) | `seed/posts.json` |
 
-AI 함수는 지금 `NotImplementedError`를 던진다. Flask가 이를 **501**로 바꿔 화면에
-"아직 구현 안 됨"이 뜬다. 함수 하나씩 구현할 때마다 화면이 하나씩 살아난다.
+Agent 는 아직 `NotImplementedError`를 던진다. Flask가 이를 **501**로 바꿔 화면에 "아직 구현 안 됨"이 뜬다.
+LLM 호출이 실패하면(`ai/llm.LLMError`) **502**.
 
 ## 구조
 ```
@@ -24,12 +24,13 @@ AI 함수는 지금 `NotImplementedError`를 던진다. Flask가 이를 **501**�
    ▼
 Flask app.py ──── db.py ──── SQLite (board.db)
    │                  ▲
-   ├─ /api/rag/ask ──► ai/rag.py ───────┤  (임베딩/벡터 저장소는 자유 선택)
+   ├─ /api/rag/ask ──► ai/rag.py ───────┤  (numpy 코사인, 벡터는 SQLite rag_chunks)
    ├─ /api/agent/run ► ai/agent.py ─┬─► ai/mcp_tools.py ──┤
    │                                └─► ai/rag.py
    └─ /api/posts/<id>/summary ► ai/mcp_tools.summarize_thread
 
-(선택) mcp_server.py ── FastMCP로 ai/mcp_tools.py 함수를 tool로 노출 ── MCP 클라이언트/Inspector
+mcp_server.py ── MCPServer(mcp 2.x)로 ai/mcp_tools.py 함수를 tool로 노출 ── MCP 클라이언트/Inspector
+ai/rag.py · ai/mcp_tools.py ── ai/llm.py ── OpenAI 또는 Gemini REST
 ```
 `db.py`의 함수는 Flask 없이 `sqlite3` 연결만 받는다. 그래서 MCP 서버처럼 별도 프로세스에서도
 `db.connect()`로 같은 함수를 재사용할 수 있다. `DB_PATH`가 상대 경로면 실행 위치가 아니라 프로젝트 폴더
@@ -51,8 +52,10 @@ comments(id, post_id → posts.id, author, body, created_at)
 ```
 태그는 단순화를 위해 JSON 문자열로 저장한다. 태그 통계(주간 리포트)가 필요해지면 `post_tags` 테이블로 분리한다.
 
-추가로 만들면 좋은 테이블 (직접 구현 영역):
-- `tool_logs(id, tool, input_json, ok, output_or_error, ms, created_at)`: MCP 호출 로그
+AI 테이블:
+- `rag_chunks(post_id, idx, doc_hash, text, vec)`: RAG 조각과 벡터 (float32 BLOB)
+- `embed_cache(key, vec)`: 같은 텍스트를 다시 임베딩하지 않게
+- `tool_logs(id, tool, input_json, ok, output, ms, created_at)`: MCP 호출 로그
 - `agent_runs(id, message, steps_json, tools_used, final_answer, created_at)`: Agent 실행 로그
 - 파일(`logs/*.jsonl`)로 남겨도 된다.
 
@@ -80,7 +83,7 @@ AI API (라우트는 완료, 안쪽 함수가 직접 구현할 부분)
   (`null`이면 새 글 추천), `title`=개선 제목, `tags`=추천 태그. `sources`는 관련 글, `score`는 유사도(선택).
 
 오류는 항상 `{error: "..."}` 형식이다 (`/api/` 아래 없는 주소·메서드 포함). 400은 입력 오류, 404는 글/주소 없음,
-413은 요청이 너무 큼, 501은 미구현, 502는 AI 요약 tool 이 `{ok:false}`를 돌려줌.
+413은 요청이 너무 큼, 501은 미구현(Agent), 502는 AI 호출 실패 또는 AI 요약 tool 이 `{ok:false}`를 돌려줌.
 응답 모양을 바꾸면 `static/common.js` 의 `renderAI` 도 같이 고쳐야 한다.
 
 예전 주소(`/posts.html`, `/post.html?id=N` 등)는 새 주소로 301 이동한다.
@@ -113,4 +116,4 @@ AI 요청(`/api/rag/ask`, `/api/agent/run`, 요약)은 IP당 분당 `AI_PER_MIN`
 ## 결정해 둔 것 / 미룬 것
 - 로그인 없음. 작성자는 자유 문자열 (과제 범위 밖).
 - 프레임워크 없는 HTML+JS. 사용자 입력은 `textContent`로만 넣어서 XSS를 막는다.
-- 페이지네이션, 검색 UI, 글 수정/삭제는 뺐다. 필요하면 추가한다.
+- 페이지네이션, 글 수정/삭제는 뺐다. 필요하면 추가한다.
