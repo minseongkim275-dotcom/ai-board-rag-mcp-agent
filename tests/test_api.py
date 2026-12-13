@@ -92,7 +92,6 @@ def test_ai_routes(client, monkeypatch):
     r = client.post("/api/rag/ask", json={"question": "스레드 문맥 교환은 왜 싸나요?"})
     assert r.status_code == 200 and r.get_json()["sources"] == [{"id": pid, "title": "제목"}]
     assert client.post(f"/api/posts/{pid}/summary").get_json()["summary"].startswith("주소 공간")
-    assert client.post("/api/agent/run", json={"message": "점검해줘"}).status_code == 501  # Agent 는 아직
     assert client.post("/api/rag/ask", json={}).status_code == 400
 
 

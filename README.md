@@ -41,12 +41,12 @@ python mcp_server.py          # MCP 서버 (stdio). 확인: npx @modelcontextpro
 - [x] 프로필 홈 (소개 · 경력 · 수상 · 프로젝트 · 기술 · 대표 글). 과제 범위 밖 추가 화면
 - [x] RAG (`ai/rag.py`) + 평가 스크립트 (`scripts/eval_rag.py`)
 - [x] MCP tools 5개 + 입력 검증 · 오류 응답 · 호출 로그 (`ai/mcp_tools.py`), MCP 서버 (`mcp_server.py`)
-- [ ] Agent: 요청 유형 4개 이상, 반복 제한, 실행 로그 (`ai/agent.py`)
-- [ ] 통합 시나리오: 글쓰기 화면의 "AI로 점검"
+- [x] Agent: 요청 유형 5개, 최대 5단계, 같은 tool + 같은 입력 반복 금지, 실행 로그 (`ai/agent.py`)
+- [x] 통합 시나리오: 글쓰기 화면의 "AI로 점검"
 - [x] 테스트 질문 5개와 결과 (RAG)
 - [ ] 나머지 제출용 섹션 채우기
 
-Agent 는 구현 전까지 501을 반환하고, 화면에 "AI 기능은 아직 준비 중"이 표시된다. AI 호출이 실패하면 502.
+AI 호출이 실패하면 502. Agent 는 LLM 이 안 돼도 기본 순서로 tool 을 돌리고 실패 이유를 답에 적는다.
 
 ---
 아래는 과제 제출용 섹션이다. 구현하면서 채운다.
@@ -114,6 +114,37 @@ Agent 는 구현 전까지 501을 반환하고, 화면에 "AI 기능은 아직 �
 | 김민성은 어떤 프로젝트를 했나요? | 0.636 | Mini-DBMS, Mini-React, 찍밥 JjikBap 과 각 기술 | 김민성 프로필 |
 | 쿠버네티스로 서비스를 배포하는 방법 | 0.445 | "근거가 부족해 답하지 않겠습니다" (기준값 0.47 미만이라 LLM 을 부르지 않음) | 없음 |
 ## Agent 처리 흐름
+```
+요청 ─► 분류(LLM, 실패하면 키워드 규칙) ─► [ 다음 tool 고르기(LLM) ─► 실행 ─► 결과 관찰 ] × 최대 5 ─► 최종 답변(LLM)
+                                              └ LLM 이 안 되면 유형별 기본 순서로 이어 간다
+```
+| 요청 유형 | 예 | 주로 쓰는 tool |
+|---|---|---|
+| question 질문 답변 | 스레드 문맥 교환이 왜 싸요? | `rag_ask` (RAG) |
+| search 글 찾기 | OS 태그 글 목록 보여줘 | `search_posts` |
+| summary 요약 | 140번 글 댓글 요약해줘 | `summarize_thread` |
+| duplicate 중복 확인 | 프로세스와 스레드 차이 글 이미 있어? | `detect_duplicate` |
+| writing 글쓰기 점검 | (글쓰기 화면 "AI로 점검") | `detect_duplicate` → (중복이면) `get_post` → `suggest_tags` |
+
+- tool: RAG(`rag_ask`) + MCP tool 5개. `rag_ask` 도 같은 `@tool` 데코레이터라 입력 검증 · `{ok, error}` · `tool_logs` 가 똑같이 붙는다.
+- **반복 제한**: tool 호출은 최대 `MAX_STEPS = 5`. `(tool, 입력)` 을 집합에 넣어 같은 호출이 오면 막고, 남은 단계는 기본 순서로 넘긴다.
+- **실패 처리**: tool 은 예외 대신 `{ok:false, error}` 를 준다. 실패한 tool 과 이유는 LLM 답변과 상관없이 답 끝에 `실패한 tool: …` 으로 붙는다.
+  분류 · 고르기 · 최종 답 LLM 이 실패해도 규칙 분류 → 기본 순서 → tool 결과로 만든 답으로 끝까지 간다 (테스트: LLM 없이 글쓰기 점검).
+- 글쓰기 점검은 LLM 이 일찍 끝내려 해도 중복 확인 · 태그 추천을 채운다. 초안이 있으면 `title`/`body` 는 LLM 이 옮겨 적지 않고 초안을 그대로 넣는다.
+- **실행 로그**: `agent_runs` 테이블에 요청, 유형, 단계별 (tool, 입력, 왜, 성공 여부, 결과 또는 오류), tools_used, 답, 걸린 ms.
+- 응답: `{answer, kind, tools_used, sources, steps, suggestion(글쓰기만)}`. 화면은 답, 제안, 관련 글, "요청 유형 · 사용한 tool: a → b" 를 보여 준다.
+
 ## 통합 시나리오 실행 결과
+글쓰기 화면 `/notes/new` 에서 제목 "스레드 문맥 교환 질문", 본문 "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다. 스레드끼리는 왜 싸죠?" → "AI로 점검"
+
+| 항목 | 결과 |
+|---|---|
+| 사용한 tool | `detect_duplicate` → `get_post` → `suggest_tags` |
+| 중복 가능성 | 높음 (Pintos Threads 시작 자료와 개념 정리, 유사도 0.65: 같은 질문이 댓글로 이미 답해져 있음) |
+| 추천 | 새 글 대신 그 글에 댓글로 남기기 |
+| 추천 제목 | 스레드 문맥 교환 비용은 왜 프로세스보다 적은가? |
+| 추천 태그 | OS, 스레드, 문맥 교환, threads, 개념정리 |
+
+새 주제 초안("파이썬 GIL과 멀티스레딩")은 `detect_duplicate` → `suggest_tags` 만 돌고 "중복 아님, 새 글로 올리기"가 나왔다.
 ## 구현하며 배운 점
 ## 한계점과 개선 아이디어

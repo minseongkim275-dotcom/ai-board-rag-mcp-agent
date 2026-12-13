@@ -10,10 +10,9 @@ AI가 **내 글을 근거로** 답한다. 겉은 프로필 사이트, 속은 과
 | 게시판 CRUD, DB, seed 로더, 화면 | 뼈대 완성 | `app.py`, `db.py`, `seed.py`, `templates/`, `static/` |
 | RAG | 구현 완료 (평가: `scripts/eval_rag.py`) | `ai/rag.py`, `ai/llm.py` |
 | MCP tools (+ MCP 서버) | 구현 완료 | `ai/mcp_tools.py`, `mcp_server.py` |
-| Agent | **직접 구현** | `ai/agent.py` |
+| Agent | 구현 완료 | `ai/agent.py` |
 | seed 글 30개 | **직접 작성** (실제 공부한 내용) | `seed/posts.json` |
 
-Agent 는 아직 `NotImplementedError`를 던진다. Flask가 이를 **501**로 바꿔 화면에 "아직 구현 안 됨"이 뜬다.
 LLM 호출이 실패하면(`ai/llm.LLMError`) **502**.
 
 ## 구조
@@ -56,8 +55,7 @@ AI 테이블:
 - `rag_chunks(post_id, idx, doc_hash, text, vec)`: RAG 조각과 벡터 (float32 BLOB)
 - `embed_cache(key, vec)`: 같은 텍스트를 다시 임베딩하지 않게
 - `tool_logs(id, tool, input_json, ok, output, ms, created_at)`: MCP 호출 로그
-- `agent_runs(id, message, steps_json, tools_used, final_answer, created_at)`: Agent 실행 로그
-- 파일(`logs/*.jsonl`)로 남겨도 된다.
+- `agent_runs(id, message, draft_json, kind, steps_json, tools_used, answer, ms, created_at)`: Agent 실행 로그
 
 ## API 계약
 게시판 API (구현 완료)
@@ -83,7 +81,7 @@ AI API (라우트는 완료, 안쪽 함수가 직접 구현할 부분)
   (`null`이면 새 글 추천), `title`=개선 제목, `tags`=추천 태그. `sources`는 관련 글, `score`는 유사도(선택).
 
 오류는 항상 `{error: "..."}` 형식이다 (`/api/` 아래 없는 주소·메서드 포함). 400은 입력 오류, 404는 글/주소 없음,
-413은 요청이 너무 큼, 501은 미구현(Agent), 502는 AI 호출 실패 또는 AI 요약 tool 이 `{ok:false}`를 돌려줌.
+413은 요청이 너무 큼, 502는 AI 호출 실패 또는 AI 요약 tool 이 `{ok:false}`를 돌려줌.
 응답 모양을 바꾸면 `static/common.js` 의 `renderAI` 도 같이 고쳐야 한다.
 
 예전 주소(`/posts.html`, `/post.html?id=N` 등)는 새 주소로 301 이동한다.

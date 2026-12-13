@@ -1,0 +1,158 @@
+"""Agent 단위 테스트. LLM 응답은 프롬프트를 보고 대본대로 돌려준다 (네트워크 없음)."""
+import json
+
+import pytest
+
+import db
+from ai import agent, llm, rag
+
+
+@pytest.fixture
+def client(tmp_path):
+    from app import create_app
+    return create_app(str(tmp_path / "web.db")).test_client()
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(str(tmp_path / "t.db"))
+    db.create_post(c, "스레드 문맥 교환", "스레드는 주소 공간을 공유해서 문맥 교환이 싸다.", "a", ["os"], "2026-10-01T09:00:00")
+    db.create_post(c, "퀵 정렬", "피벗을 고르고 나눈다.", "b", ["algorithm"], "2026-09-01T09:00:00")
+    return c
+
+
+def script(monkeypatch, kind, plans, final='{"answer": "정리한 답 [#1]", "title": "더 나은 제목"}'):
+    """분류 → plans 를 차례로 → 최종 답. plans 가 떨어지면 finish."""
+    plans = list(plans)
+
+    def fake(prompt, **k):
+        if prompt.startswith("사용자 요청:") and "유형 목록" in prompt:
+            return {"kind": kind, "post_id": None, "keyword": None, "reason": "테스트"}
+        if "쓸 수 있는 tool" in prompt:
+            return plans.pop(0) if plans else {"tool": "finish"}
+        if "tool 실행 결과" in prompt:
+            return json.loads(final)
+        return "요약: 핵심" if not k.get("as_json") else {"tags": ["os"]}
+    monkeypatch.setattr(llm, "generate", fake)
+
+
+def last_run(conn):
+    return conn.execute("SELECT * FROM agent_runs ORDER BY id DESC LIMIT 1").fetchone()
+
+
+def test_question_uses_rag_and_logs(conn, monkeypatch):
+    monkeypatch.setattr(rag, "ask", lambda c, q: {"answer": "주소 공간 공유 [#1]", "sources": [{"id": 1, "title": "스레드 문맥 교환"}]})
+    script(monkeypatch, "question", [{"tool": "rag_ask", "args": {"question": "문맥 교환이 왜 싸?"}}])
+    res = agent.run(conn, "문맥 교환이 왜 싸?")
+    assert res["kind"] == "question" and res["tools_used"] == ["rag_ask"]
+    assert res["sources"] == [{"id": 1, "title": "스레드 문맥 교환"}] and res["answer"] == "정리한 답 [#1]"
+    row = last_run(conn)
+    assert row["kind"] == "question" and json.loads(row["tools_used"]) == ["rag_ask"]
+    assert [s.get("action") for s in json.loads(row["steps_json"])["steps"]] == [None, "rag_ask"]  # 분류 → tool, 시간 순
+    assert conn.execute("SELECT COUNT(*) FROM tool_logs WHERE tool = 'rag_ask'").fetchone()[0] == 1  # RAG 호출도 tool 로그
+
+
+def test_same_tool_same_input_is_blocked(conn, monkeypatch):
+    same = {"tool": "get_post", "args": {"post_id": 1}}
+    script(monkeypatch, "search", [same, same, same])
+    res = agent.run(conn, "1번 글 보여줘")
+    assert res["tools_used"].count("get_post") == 1
+    assert any("다시 부르려" in (s.get("error") or "") for s in res["steps"])
+
+
+def test_max_steps(conn, monkeypatch):
+    script(monkeypatch, "search", [{"tool": "search_posts", "args": {"keyword": f"k{i}"}} for i in range(10)])
+    res = agent.run(conn, "다 찾아줘")
+    assert len(res["tools_used"]) == agent.MAX_STEPS
+    assert any("최대" in (s.get("error") or "") for s in res["steps"])
+
+
+def test_tool_failure_reason_is_in_answer(conn, monkeypatch):
+    script(monkeypatch, "summary", [{"tool": "summarize_thread", "args": {"post_id": 999}}])
+    res = agent.run(conn, "999번 글 요약해줘")
+    assert "summarize_thread" in res["answer"] and "없습니다" in res["answer"]
+
+
+def test_unknown_tool_falls_back_to_default(conn, monkeypatch):
+    script(monkeypatch, "summary", [{"tool": "rm_rf", "args": {}}])
+    res = agent.run(conn, "#2 요약해줘")
+    assert res["tools_used"] == ["summarize_thread"]  # 기본 순서: 글 번호를 찾아 요약
+
+
+def test_writing_check_without_llm(conn, monkeypatch):
+    """LLM 이 전부 실패해도 (conftest 기본) 규칙 분류 + 기본 순서로 끝까지 가고, 실패 이유를 알려 준다."""
+    from ai import mcp_tools
+    monkeypatch.setattr(mcp_tools, "CANDIDATE_SCORE", -1.0)
+    monkeypatch.setattr(mcp_tools, "DUPLICATE_SCORE", -1.0)
+    draft = {"title": "스레드 문맥 교환", "body": "스레드는 주소 공간을 공유해서 문맥 교환이 싸다.", "tags": ["OS"]}
+    res = agent.run(conn, "이 초안 점검해줘", draft)
+    assert res["kind"] == "writing" and res["tools_used"] == ["detect_duplicate", "get_post", "suggest_tags"]
+    s = res["suggestion"]
+    assert s["duplicate"] is True and s["comment_on"]["id"] == 1 and s["title"] == draft["title"] and s["tags"] == ["OS"]
+    assert "suggest_tags" in res["answer"]                       # 태그 추천 실패 이유
+    assert res["sources"][0]["id"] == 1 and "score" in res["sources"][0]
+
+
+def test_writing_check_with_llm(conn, monkeypatch):
+    from ai import mcp_tools
+    monkeypatch.setattr(mcp_tools, "CANDIDATE_SCORE", -1.0)
+    monkeypatch.setattr(mcp_tools, "DUPLICATE_SCORE", 1.01)
+    script(monkeypatch, "writing", [{"tool": "detect_duplicate", "args": {"title": "LLM 이 바꾼 제목", "body": "x"}},
+                                    {"tool": "suggest_tags", "args": {}}])
+    res = agent.run(conn, "점검", {"title": "새 주제", "body": "본문", "tags": []})
+    assert res["tools_used"] == ["detect_duplicate", "suggest_tags"]
+    assert res["suggestion"] == {"duplicate": False, "comment_on": None, "title": "더 나은 제목", "tags": ["os"]}
+    assert res["steps"][-2]["input"] == {"title": "새 주제", "body": "본문"}  # 초안 tool 은 항상 초안으로
+
+
+@pytest.mark.parametrize("message, kind", [("3번 글 요약해줘", "summary"), ("이거 이미 있는 글이야?", "duplicate"),
+                                           ("OS 태그 글 목록 보여줘", "search"), ("문맥 교환이 뭐야", "question")])
+def test_rule_classifier(message, kind):
+    assert agent._classify_by_rule(message, None)["kind"] == kind
+
+
+def test_agent_route(client, monkeypatch):
+    monkeypatch.setattr(rag, "ask", lambda c, q: {"answer": "답", "sources": []})
+    r = client.post("/api/agent/run", json={"message": "문맥 교환이 뭐야"})
+    assert r.status_code == 200 and r.get_json()["tools_used"] == ["rag_ask"]
+    assert client.post("/api/agent/run", json={"message": "x", "draft": "문자열"}).status_code == 400
+
+
+def test_writing_check_fills_required_steps_when_llm_stops_early(conn, monkeypatch):
+    script(monkeypatch, "writing", [])  # LLM 이 바로 finish
+    res = agent.run(conn, "점검", {"title": "새 주제", "body": "본문", "tags": []})
+    assert res["tools_used"][0] == "detect_duplicate" and res["tools_used"][-1] == "suggest_tags"
+
+
+@pytest.mark.parametrize("bad", [None, [], "문자열", {"tool": ["get_post"]}, {"tool": {"x": 1}}, {"kind": ["question"]},
+                                 {"tool": "get_post", "args": [1]}, {"tool": "get_post", "args": {"post_id": {"x": 1}}}])
+def test_malformed_llm_output_never_crashes(conn, monkeypatch, bad):
+    monkeypatch.setattr(llm, "generate", lambda prompt, **k: bad)
+    res = agent.run(conn, "아무 요청", {"title": "t", "body": "b", "tags": []} if bad == [] else None)
+    assert isinstance(res["answer"], str) and len(res["tools_used"]) <= agent.MAX_STEPS
+
+
+def test_writing_check_keeps_required_steps_even_if_llm_wanders(conn, monkeypatch):
+    script(monkeypatch, "writing", [{"tool": "search_posts", "args": {"keyword": f"k{i}"}} for i in range(10)])
+    res = agent.run(conn, "점검", {"title": "새 주제", "body": "본문", "tags": []})
+    assert {"detect_duplicate", "suggest_tags"} <= set(res["tools_used"])
+    assert len(res["tools_used"]) <= agent.MAX_STEPS
+
+
+def test_unknown_duplicate_is_not_reported_as_no(conn, monkeypatch):
+    from ai import mcp_tools
+    monkeypatch.setattr(mcp_tools.rag, "search", lambda *a, **k: (_ for _ in ()).throw(llm.LLMError("임베딩 실패")))
+    res = agent.run(conn, "점검", {"title": "새 주제", "body": "본문", "tags": []})
+    assert res["suggestion"]["duplicate"] is None and "임베딩 실패" in res["answer"]
+
+
+def test_log_failure_still_returns_answer(conn, monkeypatch):
+    monkeypatch.setattr(rag, "ask", lambda c, q: {"answer": "답", "sources": []})
+    conn.execute("DROP TABLE agent_runs")
+    assert agent.run(conn, "문맥 교환이 뭐야")["tools_used"] == ["rag_ask"]
+
+
+def test_long_message_fits_rag_limit_without_llm(conn, monkeypatch):
+    monkeypatch.setattr(rag, "ask", lambda c, q: {"answer": "답", "sources": []})
+    res = agent.run(conn, "질문 " * 600)  # 1800자: API 는 받지만 rag_ask 는 1000자까지
+    assert res["tools_used"] == ["rag_ask"] and "실패한 tool" not in res["answer"]

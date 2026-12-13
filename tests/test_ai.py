@@ -92,7 +92,7 @@ def test_tools_return_data_and_write_logs(conn, monkeypatch):
     assert mcp_tools.summarize_thread(conn, 1)["ok"] is False                               # LLM 실패도 {ok:false}
     monkeypatch.setattr(llm, "generate", lambda prompt, **k: {"tags": ["os", "os", "context-switch", "", 3]}
                         if k.get("as_json") else "핵심: 요약")
-    assert mcp_tools.summarize_thread(conn, 1)["data"] == {"summary": "핵심: 요약"}
+    assert mcp_tools.summarize_thread(conn, 1)["data"] == {"id": 1, "title": "스레드 문맥 교환", "summary": "핵심: 요약"}
     assert mcp_tools.suggest_tags(conn, "문맥 교환", "스레드")["data"] == {"tags": ["os", "context-switch"]}
     logs = conn.execute("SELECT tool, input_json, ok, output FROM tool_logs ORDER BY id").fetchall()
     assert len(logs) == 8 and [r["ok"] for r in logs].count(0) == 1

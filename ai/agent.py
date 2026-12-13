@@ -1,37 +1,271 @@
-"""Agent: 직접 구현할 부분.
+"""Agent: 요청을 분류하고, tool 을 골라 실행하고, 결과를 보고 다음 tool 을 정한 뒤 답한다.
 
-흐름: 요청 이해 -> 요청 유형 분류 -> tool 선택 -> 실행 -> 결과 확인 -> (반복) -> 최종 답변
-
-과제 필수:
-  - 요청 유형 분류 (최소 4개: 질문 답변 / 중복 확인 / 글쓰기 보조 / 댓글 요약 / 운영자 보조 / 주간 리포트)
-  - RAG 또는 MCP tool 을 최소 1회 호출 (ai.rag, ai.mcp_tools)
-  - MAX_STEPS 로 반복 제한
-  - 같은 tool + 같은 입력 반복 금지
-  - tool 실패 이유를 최종 답변에 반영
-  - 사용한 tool 목록 반환
-  - 실행 과정 로그 저장
+흐름: 분류(LLM) → [다음 tool 고르기(LLM) → 실행 → 결과 관찰] × 최대 MAX_STEPS → 최종 답변(LLM)
+- tool: RAG(rag_ask) + MCP tool 5개 (ai/mcp_tools.py). 모두 실패해도 예외 대신 {ok:false, error} 를 준다
+- 같은 tool + 같은 입력은 두 번 부르지 않는다 (막고 로그에 남긴 뒤 끝낸다)
+- LLM 이 안 되면(키 없음, 한도 초과) 유형별 기본 순서(_default_next)로 tool 을 부르고, 답도 규칙으로 만든다
+- tool 실패 이유는 LLM 답변과 상관없이 최종 답변 끝에 항상 붙는다
+- 실행 과정은 agent_runs 테이블에 남는다
 """
+import json
+import logging
+import re
+import sqlite3
+import time
 
-MAX_STEPS = 5
+import db
+from ai import llm, mcp_tools, rag
+
+log = logging.getLogger(__name__)
+
+MAX_STEPS = 5  # 한 요청에서 부를 수 있는 tool 횟수
+
+KINDS = {  # 요청 유형: 설명 (분류 프롬프트에도 쓴다)
+    "question": "게시판 글을 근거로 한 질문 답변",
+    "search": "조건(키워드 · 태그 · 기간)에 맞는 글 찾기 / 목록",
+    "summary": "특정 글과 댓글 흐름 요약",
+    "duplicate": "이 내용이 이미 게시판에 있는지 중복 확인",
+    "writing": "글쓰기 보조: 초안 점검, 제목 · 태그 추천, 새 글로 올릴지 댓글로 달지",
+}
+
+
+@mcp_tools.tool
+def rag_ask(conn, question):
+    """게시판 글을 근거로 질문에 답한다 (RAG). 근거가 부족하면 그렇게 답한다."""
+    return rag.ask(conn, mcp_tools._text(question, "question", 1000))
+
+
+TOOLS = {f.__name__: f for f in [rag_ask, *mcp_tools.TOOLS]}
+TOOL_HELP = """- rag_ask(question): 게시판 글을 근거로 답변 (RAG)
+- search_posts(keyword?, tag?, since?, until?, limit?): 키워드 · 태그 · 기간(YYYY-MM-DD)으로 글 목록
+- get_post(post_id): 글 본문과 댓글
+- summarize_thread(post_id): 글과 댓글 흐름 요약
+- suggest_tags(title, body): 태그 추천
+- detect_duplicate(title, body): 비슷한 기존 글 후보와 중복 여부"""
+DRAFT_TOOLS = {"suggest_tags", "detect_duplicate"}  # 초안이 있으면 title/body 는 초안으로 채운다 (긴 본문을 LLM 이 옮겨 적지 않게)
+
+
+def _post_id_in(text):
+    m = re.search(r"#\s*(\d+)|(\d+)\s*번(?!째)", text)
+    return int(m.group(1) or m.group(2)) if m else None
+
+
+def _classify_by_rule(message, draft):
+    """LLM 을 못 쓸 때의 분류."""
+    if draft:
+        return {"kind": "writing"}
+    if "요약" in message:
+        return {"kind": "summary", "post_id": _post_id_in(message)}
+    if re.search(r"중복|이미 있|비슷한 글", message):
+        return {"kind": "duplicate"}
+    if re.search(r"찾아|검색|목록|보여", message):
+        return {"kind": "search", "keyword": None}
+    return {"kind": "question"}
+
+
+def _classify(message, draft):
+    if draft:  # 글쓰기 화면에서 온 요청은 분류할 필요가 없다
+        return {"kind": "writing"}, None
+    prompt = (f"사용자 요청: {message}\n\n유형 목록:\n" + "\n".join(f"- {k}: {v}" for k, v in KINDS.items()) +
+              '\n\n요청의 유형을 하나 고르고 JSON 으로만 답해라: {"kind": 유형, "post_id": 요청에 글 번호가 있으면 정수 아니면 null, '
+              '"keyword": 검색할 핵심어 또는 null, "reason": 한 문장}')
+    try:
+        out = llm.generate(prompt, as_json=True)
+        if isinstance(out, dict) and isinstance(out.get("kind"), str) and out["kind"] in KINDS:
+            if out["kind"] == "writing":  # 초안 없이는 점검할 글이 없다
+                out["kind"] = "question"
+            return out, None
+        return _classify_by_rule(message, draft), f"분류 결과가 유형 목록에 없음: {str(out)[:100]}"
+    except llm.LLMError as e:
+        return _classify_by_rule(message, draft), f"LLM 분류 실패, 규칙으로 분류: {e}"
+
+
+def _default_next(kind, message, info, history):
+    """유형별 기본 순서. LLM 이 다음 tool 을 못 고를 때 쓴다. history: 지금까지 실행한 tool 기록."""
+    obs = {h["action"]: h for h in history}
+    if kind == "writing":
+        if "detect_duplicate" not in obs:
+            return "detect_duplicate", {}
+        dup = obs["detect_duplicate"]
+        top = dup["result"]["candidates"][0]["id"] if dup["ok"] and dup["result"]["duplicate"] else None
+        if top and not any(h["action"] == "get_post" and h["ok"] and h["input"].get("post_id") == top for h in history):
+            return "get_post", {"post_id": top}
+        if "suggest_tags" not in obs:
+            return "suggest_tags", {}
+        return None
+    if obs:  # 나머지 유형은 tool 하나로 충분하다
+        return None
+    if kind == "summary":
+        pid = info.get("post_id") or _post_id_in(message)
+        return ("summarize_thread", {"post_id": pid}) if pid else ("rag_ask", {"question": message[:1000]})
+    if kind == "duplicate":
+        return "detect_duplicate", {"title": message[:200], "body": message}
+    if kind == "search" and info.get("keyword"):
+        return "search_posts", {"keyword": info["keyword"], "limit": 10}
+    return "rag_ask", {"question": message[:1000]}  # 검색어를 못 뽑았으면(LLM 없음) 의미 검색으로
+
+
+def _brief(res):
+    """LLM 에 보여 줄 tool 결과 (너무 길면 자른다)."""
+    return json.dumps(res, ensure_ascii=False, default=str)[:1500]
+
+
+def _plan(kind, message, draft, history):
+    """LLM 이 다음 tool 을 고른다. return: (tool, args) 또는 None(끝)."""
+    seen = "\n".join(f"{i + 1}. {h['action']}({json.dumps(h['input'], ensure_ascii=False)}) → {h['brief']}"
+                     for i, h in enumerate(history)) or "(아직 없음)"
+    draft_txt = f"\n초안 제목: {draft['title']}\n초안 본문(앞부분): {draft['body'][:500]}\n" if draft else ""
+    prompt = (f"너는 개발 학습 게시판의 Agent 다. 요청 유형: {kind} ({KINDS[kind]})\n사용자 요청: {message}{draft_txt}\n\n"
+              f"쓸 수 있는 tool:\n{TOOL_HELP}\n" +
+              ("(초안이 있으므로 suggest_tags / detect_duplicate 의 title, body 는 비워 두면 초안으로 채운다)\n" if draft else "") +
+              f"\n지금까지 실행한 것:\n{seen}\n\n"
+              "요청에 답하는 데 더 필요한 tool 이 있으면 하나만 고르고, 충분하면 finish 를 골라라. 같은 tool 을 같은 입력으로 다시 부르지 마라. "
+              "글쓰기 점검이면 중복 확인 → (중복이면 그 글 확인) → 태그 추천 순서가 좋다.\n"
+              'JSON 으로만 답해라: {"tool": tool 이름 또는 "finish", "args": {인자}, "why": 한 문장}')
+    out = llm.generate(prompt, as_json=True)
+    if not isinstance(out, dict) or not isinstance(out.get("tool"), str) or out["tool"] == "finish":
+        return None
+    return out["tool"], out.get("args") if isinstance(out.get("args"), dict) else {}
+
+
+def _sources(history):
+    """tool 결과에서 관련 글을 모은다 (중복 제거, 최대 5개)."""
+    out = {}
+    for h in history:
+        if not h["ok"]:
+            continue
+        data = h["result"]
+        if h["action"] == "rag_ask":
+            items = data["sources"]
+        elif h["action"] == "detect_duplicate":
+            items = data["candidates"]
+        elif h["action"] == "search_posts":
+            items = data
+        elif h["action"] in ("get_post", "summarize_thread"):
+            items = [data]
+        else:
+            items = []
+        for p in items:
+            out.setdefault(p["id"], {k: p[k] for k in ("id", "title", "score") if k in p})
+    return list(out.values())[:5]
+
+
+def _fallback_answer(kind, history):
+    """LLM 없이 tool 결과만으로 만든 답."""
+    for h in history:
+        if h["ok"] and h["action"] == "rag_ask":
+            return h["result"]["answer"]
+        if h["ok"] and h["action"] == "summarize_thread":
+            return h["result"]["summary"]
+    ok = [h["action"] for h in history if h["ok"]]
+    return f"AI 답변을 만들지 못해 tool 결과만 정리했어요. 성공한 tool: {', '.join(ok) or '없음'}. 아래 관련 글을 참고해 주세요."
+
+
+def _final(kind, message, draft, history):
+    """최종 답변 (+ 글쓰기면 추천 제목). return: (answer, title 또는 None, 실패 이유 또는 None)"""
+    seen = "\n".join(f"- {h['action']}: {h['brief']}" for h in history) or "(실행한 tool 없음)"
+    draft_txt = f"\n초안 제목: {draft['title']}\n초안 본문(앞부분): {draft['body'][:1500]}\n" if draft else ""
+    prompt = (f"사용자 요청: {message}{draft_txt}\n\ntool 실행 결과:\n{seen}\n\n"
+              "tool 결과만 근거로 한국어로 3~6문장 답해라. 결과에 없는 내용은 지어내지 말고, 실패한 tool 이 있을 때만 무엇이 왜 안 됐는지 말해라. "
+              "특정 글을 언급할 때만 그 글 번호를 [#140] 처럼 붙인다. 화면에 글자 그대로 보이므로 마크다운 기호 없이 평문으로.\n" +
+              ("초안이면 중복 여부와 새 글/댓글 중 어느 쪽이 나은지 말하고, 더 구체적인 제목을 하나 제안해라.\n" if draft else "") +
+              'JSON 으로만 답해라: {"answer": 답변, "title": ' + ('추천 제목' if draft else 'null') + "}")
+    try:
+        out = llm.generate(prompt, as_json=True)
+        answer = out.get("answer") if isinstance(out, dict) else None
+        if isinstance(answer, str) and answer.strip():
+            title = out.get("title") if isinstance(out.get("title"), str) else None
+            return answer.strip(), (title or "").strip()[:200] or None, None
+        raise llm.LLMError("답변 형식이 맞지 않음")
+    except llm.LLMError as e:
+        return _fallback_answer(kind, history), None, f"최종 답변 LLM 실패: {e}"
+
+
+def _suggestion(draft, history, title):
+    res = {h["action"]: h for h in history}
+    dup = res.get("detect_duplicate")
+    duplicate = dup["result"]["duplicate"] if dup and dup["ok"] else None  # None: 확인하지 못함 (중복 아님과 구분)
+    top = dup["result"]["candidates"][0] if duplicate else None
+    tags = res.get("suggest_tags")
+    return {"duplicate": duplicate,
+            "comment_on": {"id": top["id"], "title": top["title"]} if top else None,
+            "title": title or draft["title"],
+            "tags": tags["result"]["tags"] if tags and tags["ok"] else draft["tags"]}
 
 
 def run(conn, message, draft=None):
-    """POST /api/agent/run 이 호출한다.
+    """POST /api/agent/run. return: {answer, tools_used, sources, kind, steps, (draft 가 있으면) suggestion}"""
+    start = time.perf_counter()
+    steps = []  # 실행 로그 (agent_runs.steps_json)
+    info, note = _classify(message, draft)
+    kind = info["kind"]
+    steps.append({"step": "classify", "kind": kind, "reason": info.get("reason") or note})
 
-    message: 사용자 자연어 요청
-    draft:   글쓰기 화면의 "AI로 점검"에서 올 때만 {"title": str, "body": str, "tags": [str]}, 그 외에는 None
-             (app.py 가 저장할 때와 같은 규칙으로 검증해서 넘긴다: title/body 는 비어 있지 않고, tags 는 정리됨)
+    history, called, use_llm = [], set(), True
+    while len(history) < MAX_STEPS:
+        nxt, why = None, None
+        if use_llm:
+            try:
+                must = _default_next(kind, message, info, history) if kind == "writing" else None
+                if must and len(history) >= MAX_STEPS - 3:  # 글쓰기 점검은 남은 단계로 필수 단계(최대 3개)를 꼭 채운다
+                    nxt, why = must, "필수 단계"
+                else:
+                    nxt, why = _plan(kind, message, draft, history), "LLM 선택"
+                    if nxt is None and must:  # LLM 이 일찍 끝내도 중복 확인 · 태그 추천은 채운다
+                        nxt, why = must, "필수 단계"
+            except llm.LLMError as e:
+                use_llm = False  # 이번 요청은 기본 순서로 이어 간다
+                steps.append({"step": "plan", "ok": False, "error": f"LLM 이 다음 tool 을 고르지 못해 기본 순서로: {e}"})
+        if not use_llm:
+            nxt, why = _default_next(kind, message, info, history), "기본 순서"
+        if nxt is None:
+            if not history:  # tool 을 하나도 안 부르고 끝내려 하면 기본 tool 하나는 부른다 (근거 없는 답 방지)
+                nxt, why = _default_next(kind, message, info, []), "기본 tool"
+            if nxt is None:
+                break
+        name, args = nxt
+        if name not in TOOLS:
+            steps.append({"step": "plan", "ok": False, "error": f"없는 tool: {name}"})
+            use_llm = False
+            continue
+        args = {k: v for k, v in args.items() if k != "conn"}
+        if draft and name in DRAFT_TOOLS:
+            args = {"title": draft["title"], "body": draft["body"]}
+        key = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
+        if key in called:  # 같은 tool + 같은 입력 반복 금지
+            steps.append({"step": "plan", "ok": False, "error": f"같은 입력으로 {name} 을 다시 부르려 해서 멈춤"})
+            if not use_llm:
+                break
+            use_llm = False  # LLM 이 같은 걸 반복하면 남은 단계는 기본 순서로
+            continue
+        called.add(key)
+        res = TOOLS[name](conn, **args)
+        history.append({"action": name, "input": args, "ok": res["ok"], "why": why,
+                        "result": res.get("data"), "error": res.get("error"), "brief": _brief(res)})
+        steps.append({"step": len(history), "action": name, "input": args, "why": why, "ok": res["ok"],
+                      **({"error": res["error"]} if not res["ok"] else {})})
+    else:
+        steps.append({"step": "plan", "ok": False, "error": f"최대 {MAX_STEPS}단계까지 실행하고 멈춤"})
 
-    return: {
-      "answer": str,               # 최종 답변. tool 이 실패했다면 그 이유도 여기에 쓴다
-      "tools_used": [str],         # 호출한 tool 이름, 호출 순서대로
-      "sources": [{"id": int, "title": str, "score": float}],  # 참고/관련 글. score 는 선택 (화면에 유사도로 표시)
-      "suggestion": {              # draft 가 있을 때(글쓰기 점검)만
-        "duplicate": bool,         # 중복 가능성 높음/낮음
-        "comment_on": {"id": int, "title": str} | None,  # 새 글 대신 댓글을 달 기존 글. None 이면 새 글 추천
-        "title": str,              # 개선한 제목
-        "tags": [str],             # 추천 태그
-      },
-    }
-    """
-    raise NotImplementedError("agent.run")
+    answer, title, final_err = _final(kind, message, draft, history)
+    failed = [h for h in history if not h["ok"]]
+    if failed:  # LLM 답변이 빠뜨려도 실패 이유는 항상 보이게
+        answer += "\n\n실패한 tool: " + "; ".join(f"{h['action']} ({h['error']})" for h in failed)
+    if final_err:
+        steps.append({"step": "final", "ok": False, "error": final_err})
+
+    result = {"answer": answer, "kind": kind, "tools_used": [h["action"] for h in history], "sources": _sources(history),
+              "steps": steps}  # 시간 순: 분류 → (계획 오류) → tool 1..n → (최종 답 오류)
+    if draft:
+        result["suggestion"] = _suggestion(draft, history, title)
+    try:
+        conn.execute("INSERT INTO agent_runs (message, draft_json, kind, steps_json, tools_used, answer, ms, created_at) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     (message, json.dumps(draft, ensure_ascii=False) if draft else None, kind,
+                      json.dumps({"steps": steps, "results": [{k: v for k, v in h.items() if k != "brief"} for h in history]},
+                                 ensure_ascii=False, default=str)[:20000],
+                      json.dumps(result["tools_used"]), answer, round((time.perf_counter() - start) * 1000), db.now()))
+        conn.commit()
+    except sqlite3.Error:  # 로그를 못 남겨도 이미 만든 답은 돌려준다
+        log.warning("agent_runs 저장 실패", exc_info=True)
+    return result
