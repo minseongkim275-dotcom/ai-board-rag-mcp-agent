@@ -21,7 +21,7 @@ def conn(tmp_path):
     return c
 
 
-def script(monkeypatch, kind, plans, final='{"answer": "정리한 답 [#1]", "title": "더 나은 제목"}'):
+def script(monkeypatch, kind, plans, final='{"answer": "정리한 답 [#1]", "title": "더 나은 제목", "tags": ["os", "os", "", 3]}'):
     """분류 → plans 를 차례로 → 최종 답. plans 가 떨어지면 finish."""
     plans = list(plans)
 
@@ -32,7 +32,7 @@ def script(monkeypatch, kind, plans, final='{"answer": "정리한 답 [#1]", "ti
             return plans.pop(0) if plans else {"tool": "finish"}
         if "tool 실행 결과" in prompt:
             return json.loads(final)
-        return "요약: 핵심" if not k.get("as_json") else {"tags": ["os"]}
+        raise AssertionError("tool 은 생성 모델을 부르지 않는다")
     monkeypatch.setattr(llm, "generate", fake)
 
 
@@ -81,15 +81,15 @@ def test_max_steps(conn, monkeypatch):
 
 
 def test_tool_failure_reason_is_in_answer(conn, monkeypatch):
-    script(monkeypatch, "summary", [{"tool": "summarize_thread", "args": {"post_id": 999}}])
+    script(monkeypatch, "summary", [{"tool": "get_post", "args": {"post_id": 999}}])
     res = agent.run(conn, "999번 글 요약해줘")
-    assert "summarize_thread" in res["answer"] and "없습니다" in res["answer"]
+    assert "get_post" in res["answer"] and "없습니다" in res["answer"]
 
 
 def test_unknown_tool_falls_back_to_default(conn, monkeypatch):
     script(monkeypatch, "summary", [{"tool": "rm_rf", "args": {}}])
     res = agent.run(conn, "#2 요약해줘")
-    assert res["tools_used"] == ["summarize_thread"]  # 기본 순서: 글 번호를 찾아 요약
+    assert res["tools_used"] == ["get_post"]  # 기본 순서: 글 번호를 찾아 읽고, 요약은 최종 답 LLM 이
 
 
 def test_writing_check_without_llm(conn, monkeypatch):
@@ -99,10 +99,10 @@ def test_writing_check_without_llm(conn, monkeypatch):
     monkeypatch.setattr(mcp_tools, "DUPLICATE_SCORE", -1.0)
     draft = {"title": "스레드 문맥 교환", "body": "스레드는 주소 공간을 공유해서 문맥 교환이 싸다.", "tags": ["OS"]}
     res = agent.run(conn, "이 초안 점검해줘", draft)
-    assert res["kind"] == "writing" and res["tools_used"] == ["detect_duplicate", "get_post", "suggest_tags"]
+    assert res["kind"] == "writing" and res["tools_used"] == ["detect_duplicate", "get_post", "list_tags"]
     s = res["suggestion"]
     assert s["duplicate"] is True and s["comment_on"]["id"] == 1 and s["title"] == draft["title"] and s["tags"] == ["OS"]
-    assert "suggest_tags" in res["answer"]                       # 태그 추천 실패 이유
+    assert any("최종 답변 LLM 실패" in (x.get("error") or "") for x in res["steps"])  # 답을 못 쓴 이유는 로그에
     assert res["sources"][0]["id"] == 1 and "score" in res["sources"][0]
 
 
@@ -111,10 +111,10 @@ def test_writing_check_with_llm(conn, monkeypatch):
     monkeypatch.setattr(mcp_tools, "CANDIDATE_SCORE", -1.0)
     monkeypatch.setattr(mcp_tools, "DUPLICATE_SCORE", 1.01)
     script(monkeypatch, "writing", [{"tool": "detect_duplicate", "args": {"title": "LLM 이 바꾼 제목", "body": "x"}},
-                                    {"tool": "suggest_tags", "args": {}}])
+                                    {"tool": "list_tags", "args": {}}])
     res = agent.run(conn, "점검", {"title": "새 주제", "body": "본문", "tags": []})
-    assert res["tools_used"] == ["detect_duplicate", "suggest_tags"]
-    assert res["suggestion"] == {"duplicate": False, "comment_on": None, "title": "더 나은 제목", "tags": ["os"]}
+    assert res["tools_used"] == ["detect_duplicate", "list_tags"]
+    assert res["suggestion"] == {"duplicate": False, "comment_on": None, "title": "더 나은 제목", "tags": ["os"]}  # 태그는 최종 답에서, 정리됨
     assert res["steps"][-2]["input"] == {"title": "새 주제", "body": "본문"}  # 초안 tool 은 항상 초안으로
 
 
@@ -133,7 +133,7 @@ def test_agent_route(client, monkeypatch):
 def test_writing_check_fills_required_steps_when_llm_stops_early(conn, monkeypatch):
     script(monkeypatch, "writing", [])  # LLM 이 바로 finish
     res = agent.run(conn, "점검", {"title": "새 주제", "body": "본문", "tags": []})
-    assert res["tools_used"][0] == "detect_duplicate" and res["tools_used"][-1] == "suggest_tags"
+    assert res["tools_used"][0] == "detect_duplicate" and res["tools_used"][-1] == "list_tags"
 
 
 @pytest.mark.parametrize("bad", [None, [], "문자열", {"tool": ["get_post"]}, {"tool": {"x": 1}}, {"kind": ["question"]},
@@ -147,7 +147,7 @@ def test_malformed_llm_output_never_crashes(conn, monkeypatch, bad):
 def test_writing_check_keeps_required_steps_even_if_llm_wanders(conn, monkeypatch):
     script(monkeypatch, "writing", [{"tool": "search_posts", "args": {"keyword": f"k{i}"}} for i in range(10)])
     res = agent.run(conn, "점검", {"title": "새 주제", "body": "본문", "tags": []})
-    assert {"detect_duplicate", "suggest_tags"} <= set(res["tools_used"])
+    assert {"detect_duplicate", "list_tags"} <= set(res["tools_used"])
     assert len(res["tools_used"]) <= agent.MAX_STEPS
 
 

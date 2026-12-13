@@ -99,7 +99,7 @@ def test_llm_failure_is_502_not_500(client, monkeypatch):
     from ai import rag
     monkeypatch.setattr(rag, "MIN_SCORE", -1.0)  # 가짜 임베딩 점수와 상관없이 검색은 통과시킨다
     pid = make_post(client).get_json()["id"]
-    assert client.post(f"/api/posts/{pid}/summary").status_code == 502  # 요약 tool 이 {ok:false} → 502
+    assert client.post(f"/api/posts/{pid}/summary").status_code == 502  # 요약 LLM 실패 → 502
     r = client.post("/api/rag/ask", json={"question": "본문"})      # 검색은 되지만 생성 모델 실패
     assert r.status_code == 502 and "error" in r.get_json()
 
