@@ -25,6 +25,7 @@ def no_real_llm(request, monkeypatch):
         return
     monkeypatch.setattr(llm, "embed", fake_embed)
     monkeypatch.setattr(llm, "EMBED_DIM", 64)
+    monkeypatch.setattr(llm, "embed_model", lambda: "fake-embed")  # 캐시 키용. API 키가 없어도 돌게
 
     def no_generate(*a, **k):
         raise llm.LLMError("테스트에서는 생성 모델을 부르지 않습니다")

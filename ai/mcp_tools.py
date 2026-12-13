@@ -143,7 +143,7 @@ def summarize_thread(conn, post_id):
               "위 게시글을 한국어로 요약해라. 형식:\n"
               "핵심: 본문 핵심을 2~3문장\n댓글 흐름: 댓글에서 나온 질문·답·의견 차이를 1~3문장 (댓글이 없으면 '댓글 없음')\n"
               "화면에 글자 그대로 보이므로 마크다운 기호(**, #, 목록 기호) 없이 평문으로 쓴다.")
-    return {"summary": llm.generate(prompt)}
+    return {"id": post["id"], "title": post["title"], "summary": llm.generate(prompt)}
 
 
 @tool

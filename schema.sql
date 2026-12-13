@@ -41,3 +41,16 @@ CREATE TABLE IF NOT EXISTS embed_cache (
   key TEXT PRIMARY KEY,
   vec BLOB NOT NULL
 );
+
+-- Agent 실행 로그 (ai/agent.py): 단계마다 무엇을 왜 했는지
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  message TEXT NOT NULL,
+  draft_json TEXT,          -- 글쓰기 점검일 때만
+  kind TEXT NOT NULL,       -- 요청 유형
+  steps_json TEXT NOT NULL, -- [{step, action, input, ok, result 또는 error}]
+  tools_used TEXT NOT NULL, -- JSON 배열
+  answer TEXT NOT NULL,
+  ms INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
