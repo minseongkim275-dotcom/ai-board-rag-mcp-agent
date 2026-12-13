@@ -73,6 +73,8 @@ def test_seed_posts_json_is_valid():
     seed.check(json.loads(seed.SEED.read_text(encoding="utf-8")))
     seed.check(json.loads(seed.PROFILE.read_text(encoding="utf-8")))
     seed.check(json.loads(seed.BLOG.read_text(encoding="utf-8")))
+    all_posts = [p for f in (seed.SEED, seed.BLOG, seed.PROFILE) for p in json.loads(f.read_text(encoding="utf-8"))]
+    seed.check(seed.with_comments(all_posts))  # 댓글이 붙을 글 제목이 모두 있는지도 확인
 
 
 @pytest.mark.parametrize("bad", [{"tags": "OS, 스레드"}, {"created_at": "12월 1일"}, {"title": ""}, {"comments": [{"author": "v", "body": "x"}]}])

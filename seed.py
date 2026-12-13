@@ -16,6 +16,17 @@ import db
 SEED = Path(__file__).with_name("seed") / "posts.json"
 PROFILE = SEED.with_name("profile.json")
 BLOG = SEED.with_name("blog.json")
+COMMENTS = SEED.with_name("comments.json")  # {글 제목: [댓글]}. posts.json 은 옵시디언 가져오기가 덮어써서 댓글은 따로 둔다
+
+
+def with_comments(posts):
+    """seed/comments.json 의 댓글을 제목이 같은 글에 붙인다. 제목이 바뀌어 못 찾으면 멈춘다."""
+    extra = json.loads(COMMENTS.read_text(encoding="utf-8")) if COMMENTS.exists() else {}
+    titles = {p["title"] for p in posts}
+    missing = [t for t in extra if t not in titles]
+    if missing:
+        raise ValueError(f"seed/comments.json 의 글 제목을 찾을 수 없습니다: {missing}")
+    return [{**p, "comments": p.get("comments", []) + extra.get(p["title"], [])} for p in posts]
 
 
 def check(posts):
@@ -43,6 +54,7 @@ if __name__ == "__main__":
     load_dotenv()  # app.py 와 같은 DB_PATH 를 쓰도록
     posts = sorted((p for f in (SEED, BLOG, PROFILE) if f.exists() for p in json.loads(f.read_text(encoding="utf-8"))),
                    key=lambda p: p["created_at"])
+    posts = with_comments(posts)
     check(posts)  # 잘못된 글이 있으면 DB를 건드리기 전에 멈춘다
 
     conn = db.connect(os.environ.get("DB_PATH", "board.db"))
