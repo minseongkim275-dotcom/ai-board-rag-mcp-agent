@@ -47,21 +47,15 @@ def search_chunks(query: str, k: int = 6):
 
 
 @server.tool()
-def summarize_thread(post_id: int):
-    """게시글과 댓글 흐름을 요약한다."""
-    return _call(mcp_tools.summarize_thread, post_id)
-
-
-@server.tool()
-def suggest_tags(title: str, body: str):
-    """제목과 본문을 보고 태그를 3~5개 추천한다."""
-    return _call(mcp_tools.suggest_tags, title, body)
-
-
-@server.tool()
 def detect_duplicate(title: str, body: str):
     """새 글과 비슷한 기존 게시글을 찾고 중복 가능성을 판단한다."""
     return _call(mcp_tools.detect_duplicate, title, body)
+
+
+@server.tool()
+def list_tags(limit: int = 80):
+    """게시판에서 쓰는 태그와 글 수 (많이 쓴 순)."""
+    return _call(mcp_tools.list_tags, limit)
 
 
 if __name__ == "__main__":

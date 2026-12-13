@@ -74,7 +74,8 @@ def test_ask_cites_only_retrieved_posts(conn, monkeypatch):
     (lambda c: mcp_tools.search_posts(c, since="어제"), "날짜"),
     (lambda c: mcp_tools.search_posts(c, since="2026-12-01", until="2026-01-01"), "늦습니다"),
     (lambda c: mcp_tools.search_posts(c, limit=0), "limit"),
-    (lambda c: mcp_tools.suggest_tags(c, "", "본문"), "title"),
+    (lambda c: mcp_tools.detect_duplicate(c, "", "본문"), "title"),
+    (lambda c: mcp_tools.list_tags(c, limit=0), "limit"),
     (lambda c: mcp_tools.detect_duplicate(c, "제목", "x" * 20001), "20000"),
     (lambda c: mcp_tools.get_post(c), "잘못된 인자"),
 ])
@@ -89,15 +90,20 @@ def test_tools_return_data_and_write_logs(conn, monkeypatch):
     assert [p["id"] for p in mcp_tools.search_posts(conn, since="2026-10-01", until="2026-10-01")["data"]] == [1]
     assert mcp_tools.search_posts(conn, keyword="없는말")["data"] == []                        # 없으면 실패가 아니라 빈 배열
     assert mcp_tools.get_post(conn, 1)["data"]["title"] == "스레드 문맥 교환"
-    assert mcp_tools.summarize_thread(conn, 1)["ok"] is False                               # LLM 실패도 {ok:false}
-    monkeypatch.setattr(llm, "generate", lambda prompt, **k: {"tags": ["os", "os", "context-switch", "", 3]}
-                        if k.get("as_json") else "핵심: 요약")
-    assert mcp_tools.summarize_thread(conn, 1)["data"] == {"id": 1, "title": "스레드 문맥 교환", "summary": "핵심: 요약"}
-    assert mcp_tools.suggest_tags(conn, "문맥 교환", "스레드")["data"] == {"tags": ["os", "context-switch"]}
+    assert mcp_tools.list_tags(conn)["data"] == [{"tag": t, "count": 1} for t in ("algorithm", "os", "thread")]
+    assert mcp_tools.get_post(conn, 999)["ok"] is False
     logs = conn.execute("SELECT tool, input_json, ok, output FROM tool_logs ORDER BY id").fetchall()
-    assert len(logs) == 8 and [r["ok"] for r in logs].count(0) == 1
+    assert len(logs) == 7 and [r["ok"] for r in logs].count(0) == 1
     assert json.loads(logs[0]["input_json"])["tag"] == "OS"
-    assert "AI 호출 실패" in logs[5]["output"]
+    assert "없습니다" in logs[6]["output"]
+
+
+def test_tools_never_call_generation_model(conn, monkeypatch):
+    """MCP tool 은 데이터만 돌려준다: 생성 모델을 부르면 실패하게 해 두고 tool 이 전부 성공하는지 본다."""
+    monkeypatch.setattr(rag, "MIN_SCORE", -1.0)
+    for res in [mcp_tools.search_posts(conn), mcp_tools.get_post(conn, 1), mcp_tools.search_chunks(conn, "스레드"),
+                mcp_tools.detect_duplicate(conn, "제목", "본문"), mcp_tools.list_tags(conn)]:
+        assert res["ok"], res
 
 
 def test_detect_duplicate_uses_rag_scores(conn, monkeypatch):
@@ -112,7 +118,7 @@ def test_mcp_server_exposes_tools(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "m.db"))
     import mcp_server
     names = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
-    assert names == {"search_posts", "get_post", "search_chunks", "summarize_thread", "suggest_tags", "detect_duplicate"}
+    assert names == {"search_posts", "get_post", "search_chunks", "detect_duplicate", "list_tags"}
     from mcp.server.mcpserver.exceptions import ToolError
     with pytest.raises(ToolError, match="없습니다"):  # 빈 DB → MCP 클라이언트에는 isError + 이유로 간다
         asyncio.run(mcp_server.server.call_tool("get_post", {"post_id": 1}))

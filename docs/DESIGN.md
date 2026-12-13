@@ -26,10 +26,10 @@ Flask app.py ──── db.py ──── SQLite (board.db)
    ├─ /api/rag/ask ──► ai/rag.py ───────┤  (numpy 코사인, 벡터는 SQLite rag_chunks)
    ├─ /api/agent/run ► ai/agent.py ─┬─► ai/mcp_tools.py ──┤
    │                                └─► ai/rag.py
-   └─ /api/posts/<id>/summary ► ai/mcp_tools.summarize_thread
+   └─ /api/posts/<id>/summary ► ai/llm.py 로 바로 요약 (Agent 없는 화면 전용)
 
 mcp_server.py ── MCPServer(mcp 2.x)로 ai/mcp_tools.py 함수를 tool로 노출 ── MCP 클라이언트/Inspector
-ai/rag.py · ai/mcp_tools.py ── ai/llm.py ── OpenAI 또는 Gemini REST
+ai/rag.py · ai/agent.py ── ai/llm.py ── OpenAI 또는 Gemini REST (MCP tool 은 임베딩만, 생성 모델은 안 씀)
 ```
 `db.py`의 함수는 Flask 없이 `sqlite3` 연결만 받는다. 그래서 MCP 서버처럼 별도 프로세스에서도
 `db.connect()`로 같은 함수를 재사용할 수 있다. `DB_PATH`가 상대 경로면 실행 위치가 아니라 프로젝트 폴더
@@ -81,7 +81,7 @@ AI API (라우트는 완료, 안쪽 함수가 직접 구현할 부분)
   (`null`이면 새 글 추천), `title`=개선 제목, `tags`=추천 태그. `sources`는 관련 글, `score`는 유사도(선택).
 
 오류는 항상 `{error: "..."}` 형식이다 (`/api/` 아래 없는 주소·메서드 포함). 400은 입력 오류, 404는 글/주소 없음,
-413은 요청이 너무 큼, 502는 AI 호출 실패 또는 AI 요약 tool 이 `{ok:false}`를 돌려줌.
+413은 요청이 너무 큼, 502는 AI 호출 실패.
 응답 모양을 바꾸면 `static/common.js` 의 `renderAI` 도 같이 고쳐야 한다.
 
 예전 주소(`/posts.html`, `/post.html?id=N` 등)는 새 주소로 301 이동한다.
@@ -100,7 +100,7 @@ AI 요청(`/api/rag/ask`, `/api/agent/run`, 요약)은 IP당 분당 `AI_PER_MIN`
 7. 글이 새로 써지면 인덱스를 갱신하는 시점을 정하기 (요청마다 재빌드 / 저장 시 추가)
 
 **Day 4: MCP** (`ai/mcp_tools.py`)
-8. tool 3개 이상: `summarize_thread`(상세 화면 AI 요약 버튼이 씀), `get_post`, `detect_duplicate` 또는 `search_posts` 추천 (+ `suggest_tags`)
+8. tool 3개 이상 → 구현: `search_posts`, `get_post`, `search_chunks`, `detect_duplicate`, `list_tags` (모두 데이터만 반환)
 9. 각 tool에 입력 검증 → 실패 시 `{ok:false, error}`, 성공 시 `{ok:true, data}`, 호출 로그
 10. (선택) `mcp_server.py`: `mcp` 패키지의 FastMCP로 같은 함수를 tool로 노출하고 MCP Inspector로 확인
 

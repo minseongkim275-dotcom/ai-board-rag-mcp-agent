@@ -40,7 +40,7 @@ python mcp_server.py          # MCP 서버 (stdio). 확인: npx @modelcontextpro
 - [x] 글 속 그림: 가져올 때 `static/img/notes/` 로 복사
 - [x] 프로필 홈 (소개 · 경력 · 수상 · 프로젝트 · 기술 · 대표 글). 과제 범위 밖 추가 화면
 - [x] RAG (`ai/rag.py`) + 평가 스크립트 (`scripts/eval_rag.py`)
-- [x] MCP tools 6개 + 입력 검증 · 오류 응답 · 호출 로그 (`ai/mcp_tools.py`), MCP 서버 (`mcp_server.py`)
+- [x] MCP tools 5개 (데이터만 반환) + 입력 검증 · 오류 응답 · 호출 로그 (`ai/mcp_tools.py`), MCP 서버 (`mcp_server.py`)
 - [x] Agent: 요청 유형 5개, 최대 5단계, 같은 tool + 같은 입력 반복 금지, 실행 로그 (`ai/agent.py`)
 - [x] 통합 시나리오: 글쓰기 화면의 "AI로 점검"
 - [x] 테스트 질문 5개와 결과 (RAG)
@@ -89,7 +89,13 @@ AI 호출이 실패하면 502. Agent 는 LLM 이 안 돼도 기본 순서로 too
 - 3단계 답변 확인: 18/18 (출처가 모두 검색 결과 안 + 정답 글 포함, 무관 질문 4개는 모두 근거 부족).
 
 ## MCP tool 목록
-`ai/mcp_tools.py` 의 함수 6개가 tool 이다. 웹(`app.py`)은 함수를 바로 부르고, `mcp_server.py` 는 같은 함수를 MCP(stdio)로 내보낸다.
+`ai/mcp_tools.py` 의 함수 5개가 tool 이다. Agent 는 함수를 바로 부르고, `mcp_server.py` 는 같은 함수를 MCP(stdio)로 내보낸다.
+
+**설계 원칙: tool 은 사실(데이터)만 돌려주고, 요약 · 답 · 추천 같은 판단과 글쓰기는 부른 쪽 AI(Agent, MCP 클라이언트)가 한다.**
+처음에는 `summarize_thread` · `suggest_tags` · `rag_ask` 가 tool 안에서 생성 모델을 불렀는데, 그러면 tool 안 LLM 이 쓴 글을 Agent LLM 이 다시 쓰는
+이중 호출이 되고 Agent 는 원문 대신 남이 쓴 요약만 보게 된다. 그래서 생성 모델은 tool 에서 빼고 Agent 의 최종 답 한 번에 모았다.
+(생성 모델이 남은 곳: Agent 의 분류 · tool 고르기 · 최종 답, 질문하기 버튼의 RAG 답, 상세 화면 AI 요약 버튼. 뒤의 둘은 Agent 없이 부르는 화면 전용 경로다)
+
 모든 tool 은 `{ok: true, data}` 또는 `{ok: false, error}` 를 돌려주고 예외를 밖으로 던지지 않는다. 호출마다 `tool_logs` 테이블에
 (tool, 입력, 성공 여부, 결과 앞 2000자, 걸린 ms, 시각)을 남긴다.
 
@@ -97,10 +103,11 @@ AI 호출이 실패하면 502. Agent 는 LLM 이 안 돼도 기본 순서로 too
 |---|---|---|---|
 | `search_posts` | keyword, tag, since, until, limit | 제목·본문 키워드, 태그(대소문자 무시), 날짜 범위로 글 찾기 | 날짜는 `YYYY-MM-DD`, since ≤ until, limit 1~50 |
 | `get_post` | post_id | 글 + 댓글 | 1 이상 정수 (bool · 문자열 거절), 없는 글이면 오류 |
-| `summarize_thread` | post_id | 본문과 댓글 흐름 요약 (상세 화면 "AI 요약" 버튼) | 위와 같음 |
-| `suggest_tags` | title, body | 게시판에 이미 있는 태그를 우선해 최대 5개 추천 | 비어 있지 않은 문자열, title 200자 · body 20000자 이하 |
-| `detect_duplicate` | title, body | RAG 검색으로 비슷한 글 후보와 중복 여부 | 위와 같음 |
-| `search_chunks` | query, k | RAG 검색만 (생성 AI 없음): 의미가 가까운 글 조각 + 유사도. 0.47 미만은 빼서 빈 배열 = 근거 없음 | query 1000자 이하, k 1~10 |
+| `search_chunks` | query, k | RAG 검색: 의미가 가까운 글 조각 + 유사도. 0.47 미만은 빼서 빈 배열 = 근거 없음 | query 1000자 이하, k 1~10 |
+| `detect_duplicate` | title, body | RAG 검색으로 비슷한 글 후보와 중복 여부 | 비어 있지 않은 문자열, title 200자 · body 20000자 이하 |
+| `list_tags` | limit | 게시판에서 쓰는 태그와 글 수 (많이 쓴 순). 태그 추천 때 기존 태그를 우선하는 재료 | limit 1~200 |
+
+AI 사용: `search_posts` · `get_post` · `list_tags` 는 SQLite 만, `search_chunks` · `detect_duplicate` 는 임베딩(질문을 벡터로) + numpy 코사인. 생성 모델은 없다.
 
 `detect_duplicate` 기준값도 재서 정했다: 글을 그대로 베낌 0.96, 이미 답이 있는 같은 질문 0.65~0.72, 주제만 비슷함 0.53~0.60 → 중복 0.62, 후보 0.47.
 
@@ -123,18 +130,17 @@ AI 호출이 실패하면 502. Agent 는 LLM 이 안 돼도 기본 순서로 too
 |---|---|---|
 | question 질문 답변 | 스레드 문맥 교환이 왜 싸요? | `search_chunks` (RAG 검색) |
 | search 글 찾기 | OS 태그 글 목록 보여줘 | `search_posts` |
-| summary 요약 | 140번 글 댓글 요약해줘 | `summarize_thread` |
+| summary 요약 | 140번 글 댓글 요약해줘 | `get_post` (요약은 최종 답 LLM) |
 | duplicate 중복 확인 | 프로세스와 스레드 차이 글 이미 있어? | `detect_duplicate` |
-| writing 글쓰기 점검 | (글쓰기 화면 "AI로 점검") | `detect_duplicate` → (중복이면) `get_post` → `suggest_tags` |
+| writing 글쓰기 점검 | (글쓰기 화면 "AI로 점검") | `detect_duplicate` → (중복이면) `get_post` → `list_tags` |
 
-- tool: MCP tool 6개. 질문 답변은 `search_chunks` 가 **생성 AI 없이** 벡터 유사도로 원문 조각만 돌려주고, 최종 답 LLM 이 그 조각을 보고
-  `[#번호]` 를 달아 한 번만 답을 쓴다 (검색 tool 안에서 답을 쓰고 Agent 가 또 쓰는 이중 LLM 호출을 없앴다).
-  조각이 하나도 없으면 최종 LLM 도 부르지 않고 "근거가 부족해 답하지 않겠습니다". 출처는 답이 인용한 글만.
+- tool: MCP tool 5개 (데이터만). 최종 답 LLM 이 tool 결과 원문(검색 조각, 글 본문 · 댓글, 태그 목록)을 보고 답 · 요약 · 추천 제목 · 태그를
+  **한 번에** 쓴다. 글을 언급하면 `[#번호]`, 출처는 답이 인용한 글만. 검색 조각이 하나도 없으면 최종 LLM 도 부르지 않고 "근거가 부족해 답하지 않겠습니다".
 - 질문하기 버튼(`/api/rag/ask`)은 Agent 없이 RAG 혼자 검색 → 답 생성까지 한다 (`ai/rag.py` 의 `ask`).
 - **반복 제한**: tool 호출은 최대 `MAX_STEPS = 5`. `(tool, 입력)` 을 집합에 넣어 같은 호출이 오면 막고, 남은 단계는 기본 순서로 넘긴다.
 - **실패 처리**: tool 은 예외 대신 `{ok:false, error}` 를 준다. 실패한 tool 과 이유는 LLM 답변과 상관없이 답 끝에 `실패한 tool: …` 으로 붙는다.
   분류 · 고르기 · 최종 답 LLM 이 실패해도 규칙 분류 → 기본 순서 → tool 결과로 만든 답으로 끝까지 간다 (테스트: LLM 없이 글쓰기 점검).
-- 글쓰기 점검은 LLM 이 일찍 끝내려 해도 중복 확인 · 태그 추천을 채운다. 초안이 있으면 `title`/`body` 는 LLM 이 옮겨 적지 않고 초안을 그대로 넣는다.
+- 글쓰기 점검은 LLM 이 일찍 끝내거나 딴 tool 로 새도 중복 확인 · (중복 글 확인) · 태그 목록을 채운다. 초안이 있으면 `title`/`body` 는 LLM 이 옮겨 적지 않고 초안을 그대로 넣는다.
 - **실행 로그**: `agent_runs` 테이블에 요청, 유형, 단계별 (tool, 입력, 왜, 성공 여부, 결과 또는 오류), tools_used, 답, 걸린 ms.
 - 응답: `{answer, kind, tools_used, sources, steps, suggestion(글쓰기만)}`. 화면은 답, 제안, 관련 글, "요청 유형 · 사용한 tool: a → b" 를 보여 준다.
 
@@ -143,12 +149,12 @@ AI 호출이 실패하면 502. Agent 는 LLM 이 안 돼도 기본 순서로 too
 
 | 항목 | 결과 |
 |---|---|
-| 사용한 tool | `detect_duplicate` → `get_post` → `suggest_tags` |
+| 사용한 tool | `detect_duplicate` → `get_post` → `list_tags` (LLM 호출 4번: tool 고르기 3 + 최종 답 1, 5.8초) |
 | 중복 가능성 | 높음 (Pintos Threads 시작 자료와 개념 정리, 유사도 0.65: 같은 질문이 댓글로 이미 답해져 있음) |
 | 추천 | 새 글 대신 그 글에 댓글로 남기기 |
-| 추천 제목 | 스레드 문맥 교환 비용은 왜 프로세스보다 적은가? |
-| 추천 태그 | OS, 스레드, 문맥 교환, threads, 개념정리 |
+| 추천 제목 | Pintos에서 스레드 문맥 교환이 프로세스보다 싼 이유 |
+| 추천 태그 | pintos, threads, OS, 개념정리 |
 
-새 주제 초안("파이썬 GIL과 멀티스레딩")은 `detect_duplicate` → `suggest_tags` 만 돌고 "중복 아님, 새 글로 올리기"가 나왔다.
+새 주제 초안("git rebase 와 merge 차이")은 `detect_duplicate` → `list_tags` 만 돌고 "중복 아님", 추천 태그는 기존 태그인 Git, 브랜치, 버전관리, 개념정리.
 ## 구현하며 배운 점
 ## 한계점과 개선 아이디어

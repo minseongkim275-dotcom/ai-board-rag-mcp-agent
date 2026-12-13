@@ -1,7 +1,8 @@
 """MCP tools: 게시판 기능을 AI 가 부를 수 있는 tool 로 정리한다.
 
-tool 6개: search_posts, get_post, search_chunks(RAG 검색), summarize_thread, suggest_tags, detect_duplicate
-- 같은 함수를 세 곳에서 쓴다: Flask(AI 요약 버튼), Agent, mcp_server.py(실제 MCP 클라이언트용)
+tool 5개: search_posts, get_post, search_chunks(RAG 검색), detect_duplicate, list_tags
+- 원칙: tool 은 사실(데이터)만 돌려준다. 요약 · 답 · 추천 같은 판단과 글쓰기는 부른 쪽 AI(Agent, MCP 클라이언트)가 한다
+- 같은 함수를 두 곳에서 쓴다: Agent, mcp_server.py(실제 MCP 클라이언트용)
 - 모든 tool 은 같은 모양으로 반환한다. 성공 {"ok": True, "data": ...} / 실패 {"ok": False, "error": "이유"}
 - 입력 검증 실패, 없는 글, LLM 오류는 예외로 밖에 던지지 않고 실패 모양으로 돌려준다
 - 호출마다 tool_logs 테이블에 (tool, 입력, 성공 여부, 결과 또는 오류, 걸린 ms) 를 남긴다
@@ -135,35 +136,15 @@ def get_post(conn, post_id):
 
 
 @tool
-def summarize_thread(conn, post_id):
-    """글 내용과 댓글 흐름을 요약한다 (상세 화면 "AI 요약" 버튼)."""
-    post = _existing_post(conn, post_id)
-    comments = "\n".join(f"- {c['author']}: {c['body']}" for c in post["comments"]) or "(댓글 없음)"
-    prompt = (f"제목: {post['title']}\n\n본문:\n{post['body'][:12000]}\n\n댓글:\n{comments}\n\n"
-              "위 게시글을 한국어로 요약해라. 형식:\n"
-              "핵심: 본문 핵심을 2~3문장\n댓글 흐름: 댓글에서 나온 질문·답·의견 차이를 1~3문장 (댓글이 없으면 '댓글 없음')\n"
-              "화면에 글자 그대로 보이므로 마크다운 기호(**, #, 목록 기호) 없이 평문으로 쓴다.")
-    return {"id": post["id"], "title": post["title"], "summary": llm.generate(prompt)}
-
-
-@tool
-def suggest_tags(conn, title, body):
-    """제목과 본문을 보고 태그를 3~5개 추천한다. 게시판에서 이미 쓰는 태그를 우선한다."""
-    title, body = _text(title, "title", 200), _text(body, "body", 20000)
+def list_tags(conn, limit=80):
+    """게시판에서 쓰는 태그와 글 수 (많이 쓴 순). 태그를 고를 때 기존 태그를 우선하게 하는 재료."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 200:
+        raise ToolError("'limit'는 1~200 사이 정수여야 합니다")
     used = {}
     for p in db.list_posts(conn):
         for t in p["tags"]:
             used[t] = used.get(t, 0) + 1
-    vocab = ", ".join(sorted(used, key=lambda t: -used[t])[:80])
-    res = llm.generate(f"기존 태그: {vocab}\n\n제목: {title}\n본문: {body[:4000]}\n\n"
-                       '이 글에 맞는 태그를 3~5개 골라 {"tags": [...]} JSON 으로 답해라. '
-                       "기존 태그 중 맞는 것을 먼저 쓰고, 꼭 필요할 때만 새 태그를 만든다. 태그는 30자 이하.",
-                       as_json=True)
-    tags = res.get("tags") if isinstance(res, dict) else None
-    if not isinstance(tags, list):
-        raise ToolError("태그 추천 결과 형식이 잘못됐습니다")
-    tags = [t.strip() for t in tags if isinstance(t, str) and 0 < len(t.strip()) <= 30]
-    return {"tags": list(dict.fromkeys(tags))[:5]}
+    return [{"tag": t, "count": n} for t, n in sorted(used.items(), key=lambda x: (-x[1], x[0]))[:limit]]
 
 
 @tool
@@ -189,4 +170,4 @@ def search_chunks(conn, query, k=6):
             for h in rag.search(conn, query, k) if h["score"] >= rag.MIN_SCORE]
 
 
-TOOLS = [search_posts, get_post, search_chunks, summarize_thread, suggest_tags, detect_duplicate]
+TOOLS = [search_posts, get_post, search_chunks, detect_duplicate, list_tags]
