@@ -40,7 +40,7 @@ python mcp_server.py          # MCP 서버 (stdio). 확인: npx @modelcontextpro
 - [x] 글 속 그림: 가져올 때 `static/img/notes/` 로 복사
 - [x] 프로필 홈 (소개 · 경력 · 수상 · 프로젝트 · 기술 · 대표 글). 과제 범위 밖 추가 화면
 - [x] RAG (`ai/rag.py`) + 평가 스크립트 (`scripts/eval_rag.py`)
-- [x] MCP tools 5개 + 입력 검증 · 오류 응답 · 호출 로그 (`ai/mcp_tools.py`), MCP 서버 (`mcp_server.py`)
+- [x] MCP tools 6개 + 입력 검증 · 오류 응답 · 호출 로그 (`ai/mcp_tools.py`), MCP 서버 (`mcp_server.py`)
 - [x] Agent: 요청 유형 5개, 최대 5단계, 같은 tool + 같은 입력 반복 금지, 실행 로그 (`ai/agent.py`)
 - [x] 통합 시나리오: 글쓰기 화면의 "AI로 점검"
 - [x] 테스트 질문 5개와 결과 (RAG)
@@ -89,7 +89,7 @@ AI 호출이 실패하면 502. Agent 는 LLM 이 안 돼도 기본 순서로 too
 - 3단계 답변 확인: 18/18 (출처가 모두 검색 결과 안 + 정답 글 포함, 무관 질문 4개는 모두 근거 부족).
 
 ## MCP tool 목록
-`ai/mcp_tools.py` 의 함수가 tool 이다. 웹(`app.py`)은 함수를 바로 부르고, `mcp_server.py` 는 같은 함수를 MCP(stdio)로 내보낸다.
+`ai/mcp_tools.py` 의 함수 6개가 tool 이다. 웹(`app.py`)은 함수를 바로 부르고, `mcp_server.py` 는 같은 함수를 MCP(stdio)로 내보낸다.
 모든 tool 은 `{ok: true, data}` 또는 `{ok: false, error}` 를 돌려주고 예외를 밖으로 던지지 않는다. 호출마다 `tool_logs` 테이블에
 (tool, 입력, 성공 여부, 결과 앞 2000자, 걸린 ms, 시각)을 남긴다.
 
@@ -100,6 +100,7 @@ AI 호출이 실패하면 502. Agent 는 LLM 이 안 돼도 기본 순서로 too
 | `summarize_thread` | post_id | 본문과 댓글 흐름 요약 (상세 화면 "AI 요약" 버튼) | 위와 같음 |
 | `suggest_tags` | title, body | 게시판에 이미 있는 태그를 우선해 최대 5개 추천 | 비어 있지 않은 문자열, title 200자 · body 20000자 이하 |
 | `detect_duplicate` | title, body | RAG 검색으로 비슷한 글 후보와 중복 여부 | 위와 같음 |
+| `search_chunks` | query, k | RAG 검색만 (생성 AI 없음): 의미가 가까운 글 조각 + 유사도. 0.47 미만은 빼서 빈 배열 = 근거 없음 | query 1000자 이하, k 1~10 |
 
 `detect_duplicate` 기준값도 재서 정했다: 글을 그대로 베낌 0.96, 이미 답이 있는 같은 질문 0.65~0.72, 주제만 비슷함 0.53~0.60 → 중복 0.62, 후보 0.47.
 
@@ -120,13 +121,16 @@ AI 호출이 실패하면 502. Agent 는 LLM 이 안 돼도 기본 순서로 too
 ```
 | 요청 유형 | 예 | 주로 쓰는 tool |
 |---|---|---|
-| question 질문 답변 | 스레드 문맥 교환이 왜 싸요? | `rag_ask` (RAG) |
+| question 질문 답변 | 스레드 문맥 교환이 왜 싸요? | `search_chunks` (RAG 검색) |
 | search 글 찾기 | OS 태그 글 목록 보여줘 | `search_posts` |
 | summary 요약 | 140번 글 댓글 요약해줘 | `summarize_thread` |
 | duplicate 중복 확인 | 프로세스와 스레드 차이 글 이미 있어? | `detect_duplicate` |
 | writing 글쓰기 점검 | (글쓰기 화면 "AI로 점검") | `detect_duplicate` → (중복이면) `get_post` → `suggest_tags` |
 
-- tool: RAG(`rag_ask`) + MCP tool 5개. `rag_ask` 도 같은 `@tool` 데코레이터라 입력 검증 · `{ok, error}` · `tool_logs` 가 똑같이 붙는다.
+- tool: MCP tool 6개. 질문 답변은 `search_chunks` 가 **생성 AI 없이** 벡터 유사도로 원문 조각만 돌려주고, 최종 답 LLM 이 그 조각을 보고
+  `[#번호]` 를 달아 한 번만 답을 쓴다 (검색 tool 안에서 답을 쓰고 Agent 가 또 쓰는 이중 LLM 호출을 없앴다).
+  조각이 하나도 없으면 최종 LLM 도 부르지 않고 "근거가 부족해 답하지 않겠습니다". 출처는 답이 인용한 글만.
+- 질문하기 버튼(`/api/rag/ask`)은 Agent 없이 RAG 혼자 검색 → 답 생성까지 한다 (`ai/rag.py` 의 `ask`).
 - **반복 제한**: tool 호출은 최대 `MAX_STEPS = 5`. `(tool, 입력)` 을 집합에 넣어 같은 호출이 오면 막고, 남은 단계는 기본 순서로 넘긴다.
 - **실패 처리**: tool 은 예외 대신 `{ok:false, error}` 를 준다. 실패한 tool 과 이유는 LLM 답변과 상관없이 답 끝에 `실패한 tool: …` 으로 붙는다.
   분류 · 고르기 · 최종 답 LLM 이 실패해도 규칙 분류 → 기본 순서 → tool 결과로 만든 답으로 끝까지 간다 (테스트: LLM 없이 글쓰기 점검).

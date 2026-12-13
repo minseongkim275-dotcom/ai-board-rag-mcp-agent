@@ -40,16 +40,29 @@ def last_run(conn):
     return conn.execute("SELECT * FROM agent_runs ORDER BY id DESC LIMIT 1").fetchone()
 
 
-def test_question_uses_rag_and_logs(conn, monkeypatch):
-    monkeypatch.setattr(rag, "ask", lambda c, q: {"answer": "주소 공간 공유 [#1]", "sources": [{"id": 1, "title": "스레드 문맥 교환"}]})
-    script(monkeypatch, "question", [{"tool": "rag_ask", "args": {"question": "문맥 교환이 왜 싸?"}}])
+def test_question_uses_rag_search_and_writes_answer_once(conn, monkeypatch):
+    """질문 답변: search_chunks(생성 AI 없음)가 원문 조각을 주고, 최종 답 LLM 이 그 조각을 보고 한 번만 쓴다."""
+    monkeypatch.setattr(rag, "MIN_SCORE", -1.0)
+    prompts = []
+    script(monkeypatch, "question", [{"tool": "search_chunks", "args": {"query": "문맥 교환이 왜 싸?"}}])
+    real = llm.generate
+    monkeypatch.setattr(llm, "generate", lambda prompt, **k: prompts.append(prompt) or real(prompt, **k))
     res = agent.run(conn, "문맥 교환이 왜 싸?")
-    assert res["kind"] == "question" and res["tools_used"] == ["rag_ask"]
-    assert res["sources"] == [{"id": 1, "title": "스레드 문맥 교환"}] and res["answer"] == "정리한 답 [#1]"
+    assert res["kind"] == "question" and res["tools_used"] == ["search_chunks"]
+    assert res["sources"] == [{"id": 1, "title": "스레드 문맥 교환", "score": res["sources"][0]["score"]}]  # 답이 인용한 #1 만
+    final = [p for p in prompts if "tool 실행 결과" in p]
+    assert len(final) == 1 and "스레드는 주소 공간을 공유해서" in final[0]   # 원문 조각이 그대로 최종 LLM 에
     row = last_run(conn)
-    assert row["kind"] == "question" and json.loads(row["tools_used"]) == ["rag_ask"]
-    assert [s.get("action") for s in json.loads(row["steps_json"])["steps"]] == [None, "rag_ask"]  # 분류 → tool, 시간 순
-    assert conn.execute("SELECT COUNT(*) FROM tool_logs WHERE tool = 'rag_ask'").fetchone()[0] == 1  # RAG 호출도 tool 로그
+    assert row["kind"] == "question" and json.loads(row["tools_used"]) == ["search_chunks"]
+    assert [s.get("action") for s in json.loads(row["steps_json"])["steps"]] == [None, "search_chunks"]  # 분류 → tool, 시간 순
+    assert conn.execute("SELECT COUNT(*) FROM tool_logs WHERE tool = 'search_chunks'").fetchone()[0] == 1
+
+
+def test_no_evidence_skips_answer_llm(conn, monkeypatch):
+    monkeypatch.setattr(rag, "MIN_SCORE", 1.01)
+    script(monkeypatch, "question", [{"tool": "search_chunks", "args": {"query": "쿠버네티스"}}], final="{}")
+    res = agent.run(conn, "쿠버네티스 배포법")
+    assert res["answer"] == rag.NO_EVIDENCE and res["sources"] == []
 
 
 def test_same_tool_same_input_is_blocked(conn, monkeypatch):
@@ -112,9 +125,8 @@ def test_rule_classifier(message, kind):
 
 
 def test_agent_route(client, monkeypatch):
-    monkeypatch.setattr(rag, "ask", lambda c, q: {"answer": "답", "sources": []})
     r = client.post("/api/agent/run", json={"message": "문맥 교환이 뭐야"})
-    assert r.status_code == 200 and r.get_json()["tools_used"] == ["rag_ask"]
+    assert r.status_code == 200 and r.get_json()["tools_used"] == ["search_chunks"]
     assert client.post("/api/agent/run", json={"message": "x", "draft": "문자열"}).status_code == 400
 
 
@@ -147,12 +159,10 @@ def test_unknown_duplicate_is_not_reported_as_no(conn, monkeypatch):
 
 
 def test_log_failure_still_returns_answer(conn, monkeypatch):
-    monkeypatch.setattr(rag, "ask", lambda c, q: {"answer": "답", "sources": []})
     conn.execute("DROP TABLE agent_runs")
-    assert agent.run(conn, "문맥 교환이 뭐야")["tools_used"] == ["rag_ask"]
+    assert agent.run(conn, "문맥 교환이 뭐야")["tools_used"] == ["search_chunks"]
 
 
 def test_long_message_fits_rag_limit_without_llm(conn, monkeypatch):
-    monkeypatch.setattr(rag, "ask", lambda c, q: {"answer": "답", "sources": []})
-    res = agent.run(conn, "질문 " * 600)  # 1800자: API 는 받지만 rag_ask 는 1000자까지
-    assert res["tools_used"] == ["rag_ask"] and "실패한 tool" not in res["answer"]
+    res = agent.run(conn, "질문 " * 600)  # 1800자: API 는 받지만 search_chunks 는 1000자까지
+    assert res["tools_used"] == ["search_chunks"] and "실패한 tool" not in res["answer"]
