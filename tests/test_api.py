@@ -85,12 +85,24 @@ def test_seed_check_rejects_bad_posts(bad):
         seed.check([good | bad])
 
 
-def test_ai_routes_return_501_until_implemented(client):
-    pid = make_post(client).get_json()["id"]
-    assert client.post("/api/rag/ask", json={"question": "OS 공부?"}).status_code == 501
-    assert client.post("/api/agent/run", json={"message": "점검해줘"}).status_code == 501
-    assert client.post(f"/api/posts/{pid}/summary").status_code == 501
+def test_ai_routes(client, monkeypatch):
+    from ai import llm
+    pid = make_post(client, body="스레드 문맥 교환은 주소 공간을 바꾸지 않아 싸다").get_json()["id"]
+    monkeypatch.setattr(llm, "generate", lambda prompt, **k: f"주소 공간을 바꾸지 않기 때문입니다 [#{pid}]")
+    r = client.post("/api/rag/ask", json={"question": "스레드 문맥 교환은 왜 싸나요?"})
+    assert r.status_code == 200 and r.get_json()["sources"] == [{"id": pid, "title": "제목"}]
+    assert client.post(f"/api/posts/{pid}/summary").get_json()["summary"].startswith("주소 공간")
+    assert client.post("/api/agent/run", json={"message": "점검해줘"}).status_code == 501  # Agent 는 아직
     assert client.post("/api/rag/ask", json={}).status_code == 400
+
+
+def test_llm_failure_is_502_not_500(client, monkeypatch):
+    from ai import rag
+    monkeypatch.setattr(rag, "MIN_SCORE", -1.0)  # 가짜 임베딩 점수와 상관없이 검색은 통과시킨다
+    pid = make_post(client).get_json()["id"]
+    assert client.post(f"/api/posts/{pid}/summary").status_code == 502  # 요약 tool 이 {ok:false} → 502
+    r = client.post("/api/rag/ask", json={"question": "본문"})      # 검색은 되지만 생성 모델 실패
+    assert r.status_code == 502 and "error" in r.get_json()
 
 
 def test_admin_token_guards_writes_when_set(tmp_path, monkeypatch):

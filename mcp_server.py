@@ -1,0 +1,62 @@
+"""게시판 MCP 서버: ai/mcp_tools.py 의 tool 을 MCP 프로토콜로 노출한다 (stdio).
+
+python mcp_server.py                                  # MCP 클라이언트가 띄우는 방식
+npx @modelcontextprotocol/inspector python mcp_server.py   # MCP Inspector 로 직접 호출해 보기
+
+여기는 타입이 붙은 얇은 껍데기다. 검증 · 오류 응답 · 호출 로그는 mcp_tools 의 @tool 이 맡는다.
+"""
+import os
+from contextlib import closing
+
+from dotenv import load_dotenv
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+import db
+from ai import mcp_tools
+
+load_dotenv()
+server = MCPServer("ai-board", instructions="개발 학습 게시판의 글을 찾고, 읽고, 요약하고, 태그를 추천하고, 중복 글을 찾는 tool")
+
+
+def _call(fn, *args):
+    with closing(db.connect(os.environ.get("DB_PATH", "board.db"))) as conn:  # 호출마다 열고 닫는다
+        res = fn(conn, *args)
+    if not res["ok"]:  # MCP 응답에 isError 로 표시되게 (클라이언트가 성공으로 착각하지 않게)
+        raise ToolError(res["error"])
+    return res["data"]
+
+
+@server.tool()
+def search_posts(keyword: str | None = None, tag: str | None = None, since: str | None = None,
+                 until: str | None = None, limit: int = 20):
+    """키워드(제목·본문), 태그, 기간(YYYY-MM-DD)으로 게시글을 검색한다."""
+    return _call(mcp_tools.search_posts, keyword, tag, since, until, limit)
+
+
+@server.tool()
+def get_post(post_id: int):
+    """게시글 ID 로 본문과 댓글을 조회한다."""
+    return _call(mcp_tools.get_post, post_id)
+
+
+@server.tool()
+def summarize_thread(post_id: int):
+    """게시글과 댓글 흐름을 요약한다."""
+    return _call(mcp_tools.summarize_thread, post_id)
+
+
+@server.tool()
+def suggest_tags(title: str, body: str):
+    """제목과 본문을 보고 태그를 3~5개 추천한다."""
+    return _call(mcp_tools.suggest_tags, title, body)
+
+
+@server.tool()
+def detect_duplicate(title: str, body: str):
+    """새 글과 비슷한 기존 게시글을 찾고 중복 가능성을 판단한다."""
+    return _call(mcp_tools.detect_duplicate, title, body)
+
+
+if __name__ == "__main__":
+    server.run("stdio")

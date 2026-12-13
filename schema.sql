@@ -14,3 +14,30 @@ CREATE TABLE IF NOT EXISTS comments (
   body TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+-- RAG 인덱스: 글을 나눈 조각(chunk)과 임베딩. 글 내용이나 설정이 바뀌면 그 글만 다시 만든다 (ai/rag.py)
+CREATE TABLE IF NOT EXISTS rag_chunks (
+  post_id INTEGER NOT NULL,
+  idx INTEGER NOT NULL,
+  doc_hash TEXT NOT NULL,   -- 글 내용 + 청크 설정 + 임베딩 모델의 해시
+  text TEXT NOT NULL,
+  vec BLOB NOT NULL,        -- float32 정규화 벡터
+  PRIMARY KEY (post_id, idx)
+);
+
+-- MCP tool 호출 로그 (ai/mcp_tools.py)
+CREATE TABLE IF NOT EXISTS tool_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tool TEXT NOT NULL,
+  input_json TEXT NOT NULL,
+  ok INTEGER NOT NULL,
+  output TEXT NOT NULL,     -- 성공 시 결과 일부, 실패 시 오류 메시지
+  ms INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- 임베딩 캐시: (모델, 차원, 용도, 텍스트) 해시 → 벡터. 같은 조각·질문은 API 를 다시 부르지 않는다 (무료 등급 한도 절약)
+CREATE TABLE IF NOT EXISTS embed_cache (
+  key TEXT PRIMARY KEY,
+  vec BLOB NOT NULL
+);

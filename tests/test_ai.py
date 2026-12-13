@@ -1,0 +1,130 @@
+"""RAG · MCP tool 단위 테스트. 실제 Gemini 대신 conftest 의 가짜 임베딩을 쓴다."""
+import asyncio
+import json
+
+import pytest
+
+import db
+from ai import llm, mcp_tools, rag
+
+
+@pytest.fixture
+def conn(tmp_path):
+    c = db.connect(str(tmp_path / "t.db"))
+    db.create_post(c, "스레드 문맥 교환", "스레드는 주소 공간을 공유해서 문맥 교환이 싸다.", "a", ["os", "thread"], "2026-10-01T09:00:00")
+    db.create_post(c, "퀵 정렬", "피벗을 고르고 작은 값과 큰 값으로 나눈다. " * 30, "b", ["algorithm"], "2026-09-01T09:00:00")
+    return c
+
+
+def test_chunk_respects_size_and_overlap():
+    text = "\n\n".join(f"{i}번 문단입니다. " * 20 for i in range(10))
+    parts = rag.chunk(text, size=300, overlap=50)
+    assert len(parts) > 1 and all(len(p) <= 300 for p in parts)
+    assert parts[0][-20:] in parts[1] or parts[1][:20] in parts[0]  # 이웃 조각이 겹친다
+    assert rag.chunk("짧은 글") == ["짧은 글"] and rag.chunk("  ") == []
+
+
+def test_documents_include_title_tags_and_comments(conn):
+    db.add_comment(conn, 1, "c", "TLB 를 안 비워도 된다")
+    doc = rag.build_documents(db.all_posts_with_comments(conn))[0]
+    assert "스레드 문맥 교환" in doc["header"] and "os" in doc["header"] and "TLB" in doc["comments"]
+    assert rag.doc_chunks(doc)[-1].startswith("댓글:")  # 댓글은 본문과 다른 조각
+
+
+def test_index_only_rebuilds_changed_posts(conn, monkeypatch):
+    calls = []
+    real = llm.embed
+    monkeypatch.setattr(llm, "embed", lambda texts, task="RETRIEVAL_DOCUMENT": calls.append(len(texts)) or real(texts, task))
+    first = rag.sync_index(conn)
+    assert first == conn.execute("SELECT COUNT(*) FROM rag_chunks").fetchone()[0] == 2  # 글 2개, 각각 한 조각
+    assert rag.sync_index(conn) == 0                       # 바뀐 글이 없으면 다시 임베딩하지 않는다
+    db.add_comment(conn, 1, "c", "새 댓글")                 # 댓글이 달린 글만 다시
+    assert rag.sync_index(conn) == 2  # 본문 1 + 댓글 1 조각
+    conn.execute("DELETE FROM posts WHERE id = 2")
+    conn.commit()
+    rag.sync_index(conn)
+    assert {r[0] for r in conn.execute("SELECT post_id FROM rag_chunks")} == {1}  # 지운 글은 인덱스에서도 빠진다
+    calls.clear()
+    rag.embed(["같은 질문"], "RETRIEVAL_QUERY", conn)
+    rag.embed(["같은 질문"], "RETRIEVAL_QUERY", conn)
+    assert calls == [1]                                    # 두 번째는 캐시
+
+
+def test_search_is_sorted_and_ask_handles_no_evidence(conn, monkeypatch):
+    hits = rag.search(conn, "스레드 문맥 교환이 싼 이유")
+    assert hits[0]["post_id"] == 1 and [h["score"] for h in hits] == sorted((h["score"] for h in hits), reverse=True)
+    monkeypatch.setattr(rag, "MIN_SCORE", 1.01)
+    assert rag.ask(conn, "아무거나") == {"answer": rag.NO_EVIDENCE, "sources": []}
+
+
+def test_ask_cites_only_retrieved_posts(conn, monkeypatch):
+    monkeypatch.setattr(rag, "MIN_SCORE", -1.0)
+    monkeypatch.setattr(llm, "generate", lambda prompt, **k: "주소 공간을 공유합니다 [#1]. 없는 글 [#99]")
+    res = rag.ask(conn, "스레드 문맥 교환")
+    assert res["sources"] == [{"id": 1, "title": "스레드 문맥 교환"}]  # 검색되지 않은 #99 는 출처가 아니다
+    monkeypatch.setattr(llm, "generate", lambda prompt, **k: "자료로는 근거가 부족합니다.")
+    assert rag.ask(conn, "스레드 문맥 교환")["sources"] == []
+
+
+@pytest.mark.parametrize("call, error", [
+    (lambda c: mcp_tools.get_post(c, "1"), "정수"),
+    (lambda c: mcp_tools.get_post(c, 0), "정수"),
+    (lambda c: mcp_tools.get_post(c, True), "정수"),
+    (lambda c: mcp_tools.get_post(c, 999), "없습니다"),
+    (lambda c: mcp_tools.search_posts(c, since="어제"), "날짜"),
+    (lambda c: mcp_tools.search_posts(c, since="2026-12-01", until="2026-01-01"), "늦습니다"),
+    (lambda c: mcp_tools.search_posts(c, limit=0), "limit"),
+    (lambda c: mcp_tools.suggest_tags(c, "", "본문"), "title"),
+    (lambda c: mcp_tools.detect_duplicate(c, "제목", "x" * 20001), "20000"),
+    (lambda c: mcp_tools.get_post(c), "잘못된 인자"),
+])
+def test_tools_validate_input_and_never_raise(conn, call, error):
+    res = call(conn)
+    assert res["ok"] is False and error in res["error"]
+
+
+def test_tools_return_data_and_write_logs(conn, monkeypatch):
+    assert [p["id"] for p in mcp_tools.search_posts(conn, tag="OS")["data"]] == [1]          # 태그는 대소문자 무시
+    assert [p["id"] for p in mcp_tools.search_posts(conn, keyword="피벗")["data"]] == [2]
+    assert [p["id"] for p in mcp_tools.search_posts(conn, since="2026-10-01", until="2026-10-01")["data"]] == [1]
+    assert mcp_tools.search_posts(conn, keyword="없는말")["data"] == []                        # 없으면 실패가 아니라 빈 배열
+    assert mcp_tools.get_post(conn, 1)["data"]["title"] == "스레드 문맥 교환"
+    assert mcp_tools.summarize_thread(conn, 1)["ok"] is False                               # LLM 실패도 {ok:false}
+    monkeypatch.setattr(llm, "generate", lambda prompt, **k: {"tags": ["os", "os", "context-switch", "", 3]}
+                        if k.get("as_json") else "핵심: 요약")
+    assert mcp_tools.summarize_thread(conn, 1)["data"] == {"summary": "핵심: 요약"}
+    assert mcp_tools.suggest_tags(conn, "문맥 교환", "스레드")["data"] == {"tags": ["os", "context-switch"]}
+    logs = conn.execute("SELECT tool, input_json, ok, output FROM tool_logs ORDER BY id").fetchall()
+    assert len(logs) == 8 and [r["ok"] for r in logs].count(0) == 1
+    assert json.loads(logs[0]["input_json"])["tag"] == "OS"
+    assert "AI 호출 실패" in logs[5]["output"]
+
+
+def test_detect_duplicate_uses_rag_scores(conn, monkeypatch):
+    monkeypatch.setattr(mcp_tools, "CANDIDATE_SCORE", -1.0)
+    res = mcp_tools.detect_duplicate(conn, "스레드 문맥 교환", "스레드는 주소 공간을 공유해서 문맥 교환이 싸다.")["data"]
+    assert res["candidates"][0]["id"] == 1 and res["duplicate"] is True
+    monkeypatch.setattr(mcp_tools, "DUPLICATE_SCORE", 1.01)
+    assert mcp_tools.detect_duplicate(conn, "스레드 문맥 교환", "스레드")["data"]["duplicate"] is False
+
+
+def test_mcp_server_exposes_tools(tmp_path, monkeypatch):
+    monkeypatch.setenv("DB_PATH", str(tmp_path / "m.db"))
+    import mcp_server
+    names = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
+    assert names == {"search_posts", "get_post", "summarize_thread", "suggest_tags", "detect_duplicate"}
+    from mcp.server.mcpserver.exceptions import ToolError
+    with pytest.raises(ToolError, match="없습니다"):  # 빈 DB → MCP 클라이언트에는 isError + 이유로 간다
+        asyncio.run(mcp_server.server.call_tool("get_post", {"post_id": 1}))
+
+
+def test_like_wildcards_and_citation_formats(conn, monkeypatch):
+    assert mcp_tools.search_posts(conn, keyword="%")["data"] == []        # '%' 는 글자 그대로
+    monkeypatch.setattr(rag, "MIN_SCORE", -1.0)
+    monkeypatch.setattr(llm, "generate", lambda prompt, **k: "둘 다 봤습니다 [#1, #2]")
+    assert {s["id"] for s in rag.ask(conn, "스레드 정렬")["sources"]} == {1, 2}
+
+
+def test_tool_survives_log_write_failure(conn, monkeypatch):
+    conn.execute("DROP TABLE tool_logs")  # 로그를 못 써도 tool 결과는 돌려준다
+    assert mcp_tools.get_post(conn, 1)["ok"] is True

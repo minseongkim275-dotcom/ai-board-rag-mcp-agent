@@ -12,7 +12,7 @@ from markupsafe import Markup
 from werkzeug.exceptions import HTTPException
 
 import db
-from ai import agent, mcp_tools, rag
+from ai import agent, llm, mcp_tools, rag
 
 load_dotenv()
 
@@ -128,6 +128,11 @@ def create_app(db_path=None):
             return render_template("404.html"), 404
         return e
 
+    @app.errorhandler(llm.LLMError)
+    def llm_failed(e):
+        app.logger.warning("LLM 오류: %s", e)
+        return err("AI 응답을 받지 못했어요. 잠시 뒤 다시 시도해 주세요.", 502)
+
     @app.errorhandler(NotImplementedError)
     def not_implemented(e):
         app.logger.info("구현 전 AI 함수 호출: %s", e)  # 함수 이름은 서버 로그에만
@@ -229,13 +234,16 @@ def create_app(db_path=None):
             return err("게시글이 없습니다", 404)
         return jsonify(db.add_comment(conn(), post_id, author, body)), 201
 
-    # ---------- AI (안쪽 함수는 ai/ 에서 직접 구현) ----------
+    # ---------- AI (RAG: ai/rag.py, MCP tool: ai/mcp_tools.py, Agent: ai/agent.py) ----------
     @app.post("/api/posts/<int:post_id>/summary")
     def summarize(post_id):
         if db.get_post(conn(), post_id) is None:
             return err("게시글이 없습니다", 404)
         res = mcp_tools.summarize_thread(conn(), post_id)
-        return jsonify(res["data"]) if res.get("ok") else err(res.get("error", "요약 실패"), 502)
+        if res.get("ok"):
+            return jsonify(res["data"])
+        app.logger.warning("요약 실패: %s", res.get("error"))  # 원문(외부 API 응답 등)은 서버 로그에만
+        return err("AI 요약을 받지 못했어요. 잠시 뒤 다시 시도해 주세요.", 502)
 
     @app.post("/api/rag/ask")
     def rag_ask():
