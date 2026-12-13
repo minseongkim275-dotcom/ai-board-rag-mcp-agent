@@ -41,6 +41,12 @@ def get_post(post_id: int):
 
 
 @server.tool()
+def search_chunks(query: str, k: int = 6):
+    """질문과 의미가 가까운 게시글 조각을 유사도와 함께 찾는다 (RAG 검색, 답변 생성 없음). 빈 배열이면 근거 없음."""
+    return _call(mcp_tools.search_chunks, query, k)
+
+
+@server.tool()
 def summarize_thread(post_id: int):
     """게시글과 댓글 흐름을 요약한다."""
     return _call(mcp_tools.summarize_thread, post_id)

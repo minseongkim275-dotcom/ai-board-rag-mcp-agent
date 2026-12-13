@@ -1,6 +1,6 @@
 """MCP tools: 게시판 기능을 AI 가 부를 수 있는 tool 로 정리한다.
 
-tool 5개: search_posts, get_post, summarize_thread, suggest_tags, detect_duplicate
+tool 6개: search_posts, get_post, search_chunks(RAG 검색), summarize_thread, suggest_tags, detect_duplicate
 - 같은 함수를 세 곳에서 쓴다: Flask(AI 요약 버튼), Agent, mcp_server.py(실제 MCP 클라이언트용)
 - 모든 tool 은 같은 모양으로 반환한다. 성공 {"ok": True, "data": ...} / 실패 {"ok": False, "error": "이유"}
 - 입력 검증 실패, 없는 글, LLM 오류는 예외로 밖에 던지지 않고 실패 모양으로 돌려준다
@@ -178,4 +178,15 @@ def detect_duplicate(conn, title, body):
     return {"duplicate": bool(candidates) and candidates[0]["score"] >= DUPLICATE_SCORE, "candidates": candidates}
 
 
-TOOLS = [search_posts, get_post, summarize_thread, suggest_tags, detect_duplicate]
+@tool
+def search_chunks(conn, query, k=6):
+    """RAG 검색만 한다 (답을 쓰는 생성 AI 없음): 질문과 의미가 가까운 글 조각과 유사도.
+    근거 기준(rag.MIN_SCORE) 미만은 빼므로, 빈 배열이면 게시판에 근거가 없다는 뜻이다. 답은 부른 쪽(Agent)이 쓴다."""
+    query = _text(query, "query", 1000)
+    if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 10:
+        raise ToolError("'k'는 1~10 사이 정수여야 합니다")
+    return [{"id": h["post_id"], "title": h["title"], "chunk": h["chunk"], "score": h["score"]}
+            for h in rag.search(conn, query, k) if h["score"] >= rag.MIN_SCORE]
+
+
+TOOLS = [search_posts, get_post, search_chunks, summarize_thread, suggest_tags, detect_duplicate]

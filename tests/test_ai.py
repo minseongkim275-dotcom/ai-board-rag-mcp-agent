@@ -112,7 +112,7 @@ def test_mcp_server_exposes_tools(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "m.db"))
     import mcp_server
     names = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
-    assert names == {"search_posts", "get_post", "summarize_thread", "suggest_tags", "detect_duplicate"}
+    assert names == {"search_posts", "get_post", "search_chunks", "summarize_thread", "suggest_tags", "detect_duplicate"}
     from mcp.server.mcpserver.exceptions import ToolError
     with pytest.raises(ToolError, match="없습니다"):  # 빈 DB → MCP 클라이언트에는 isError + 이유로 간다
         asyncio.run(mcp_server.server.call_tool("get_post", {"post_id": 1}))
@@ -128,3 +128,12 @@ def test_like_wildcards_and_citation_formats(conn, monkeypatch):
 def test_tool_survives_log_write_failure(conn, monkeypatch):
     conn.execute("DROP TABLE tool_logs")  # 로그를 못 써도 tool 결과는 돌려준다
     assert mcp_tools.get_post(conn, 1)["ok"] is True
+
+
+def test_search_chunks_returns_evidence_without_generation(conn, monkeypatch):
+    monkeypatch.setattr(rag, "MIN_SCORE", -1.0)
+    res = mcp_tools.search_chunks(conn, "스레드 문맥 교환", k=2)    # conftest: generate 는 부르면 실패 → 안 부른다
+    assert res["ok"] and res["data"][0]["id"] == 1 and "주소 공간" in res["data"][0]["chunk"] and len(res["data"]) <= 2
+    monkeypatch.setattr(rag, "MIN_SCORE", 1.01)
+    assert mcp_tools.search_chunks(conn, "스레드")["data"] == []    # 근거 기준 미만은 빼서 빈 배열 = 근거 없음
+    assert mcp_tools.search_chunks(conn, "q", k=0)["ok"] is False
