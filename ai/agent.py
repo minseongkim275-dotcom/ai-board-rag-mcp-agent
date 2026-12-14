@@ -1,23 +1,24 @@
 """Agent: 요청을 분류하고, tool 을 골라 실행하고, 결과를 보고 다음 tool 을 정한 뒤 답한다.
 
 흐름: 분류(LLM) → [다음 tool 고르기(LLM) → 실행 → 결과 관찰] × 최대 MAX_STEPS → 최종 답변(LLM)
-- tool: MCP tool 5개 (ai/mcp_tools.py, 데이터만 돌려준다). 모두 실패해도 예외 대신 {ok:false, error} 를 준다
+- tool: MCP 서버(mcp_server.py)의 tool. Agent 는 MCP 클라이언트로 서버를 띄워 list_tools 로 목록 · 설명을 받고
+  call_tool 로 실행한다 (ai/mcp_client.py). 단위 테스트는 같은 함수를 직접 부르는 DirectTools. 실패는 예외 대신 {ok:false, error}
 - tool 은 사실만 가져오고, 답 · 요약 · 제목 · 태그는 최종 답 LLM 이 tool 결과를 보고 한 번에 쓴다
 - 같은 tool + 같은 입력은 두 번 부르지 않는다 (막고 로그에 남긴 뒤 끝낸다)
 - LLM 이 안 되면(키 없음, 한도 초과) 유형별 기본 순서(_default_next)로 tool 을 부르고, 답도 규칙으로 만든다
 - tool 실패 이유는 LLM 답변과 상관없이 최종 답변 끝에 항상 붙는다
 - 실행 과정은 agent_runs 테이블에 남는다
 - 글 작성(compose): 참고 조각 · 태그를 모으고 → 최종 답 LLM 이 제목 · 본문 · 태그를 쓰고 → 코드가 중복 확인 → 쓰기 권한이 있을 때만 create_post.
-  쓰기 tool 은 TOOLS 에 없어서 LLM 이 계획 단계에서 고를 수 없다 (게시 여부는 규칙이 정한다)
+  쓰기 tool(create_post)은 계획 단계 목록에서 빼서 LLM 이 고를 수 없다 (게시 여부는 규칙이 정한다)
 """
 import json
 import logging
 import re
-import sqlite3
 import time
 
 import db
 from ai import llm, mcp_tools, rag
+from ai.mcp_client import DirectTools
 
 log = logging.getLogger(__name__)
 
@@ -34,13 +35,7 @@ KINDS = {  # 요청 유형: 설명 (분류 프롬프트에도 쓴다)
 REQUIRED_KINDS = {"writing", "compose"}  # 필수 단계가 있는 유형 (_default_next 순서를 끝까지 채운다)
 
 
-TOOLS = {f.__name__: f for f in mcp_tools.TOOLS}  # 계획 단계에서 고를 수 있는 것: 읽기 tool 만
-ALL_TOOLS = {**TOOLS, **{f.__name__: f for f in mcp_tools.WRITE_TOOLS}}
-TOOL_HELP = """- search_chunks(query, k?): 질문과 의미가 가까운 글 조각과 유사도 (RAG 검색). 빈 배열이면 게시판에 근거 없음
-- search_posts(keyword?, tag?, since?, until?, limit?): 키워드 · 태그 · 기간(YYYY-MM-DD)으로 글 목록
-- get_post(post_id): 글 본문과 댓글 (요약이 필요하면 이걸 읽고 네가 요약한다)
-- detect_duplicate(title, body): 비슷한 기존 글 후보와 중복 여부
-- list_tags(limit?): 게시판에서 쓰는 태그와 글 수 (태그를 추천할 때 기존 태그를 우선하려고)"""
+WRITE_TOOLS = {f.__name__ for f in mcp_tools.WRITE_TOOLS}  # 계획 단계 목록에서 뺀다 (게시는 _publish 규칙만)
 DRAFT_TOOLS = {"detect_duplicate"}  # 초안이 있으면 title/body 는 초안으로 채운다 (긴 본문을 LLM 이 옮겨 적지 않게)
 
 
@@ -115,13 +110,13 @@ def _brief(res):
     return json.dumps(res, ensure_ascii=False, default=str)[:1500]
 
 
-def _plan(kind, message, draft, history):
+def _plan(kind, message, draft, history, tool_help):
     """LLM 이 다음 tool 을 고른다. return: (tool, args) 또는 None(끝)."""
     seen = "\n".join(f"{i + 1}. {h['action']}({json.dumps(h['input'], ensure_ascii=False)}) → {h['brief']}"
                      for i, h in enumerate(history)) or "(아직 없음)"
     draft_txt = f"\n초안 제목: {draft['title']}\n초안 본문(앞부분): {draft['body'][:500]}\n" if draft else ""
     prompt = (f"너는 개발 학습 게시판의 Agent 다. 요청 유형: {kind} ({KINDS[kind]})\n사용자 요청: {message}{draft_txt}\n\n"
-              f"쓸 수 있는 tool:\n{TOOL_HELP}\n" +
+              f"쓸 수 있는 tool:\n{tool_help}\n" +
               ("(초안이 있으므로 detect_duplicate 의 title, body 는 비워 두면 초안으로 채운다)\n" if draft else "") +
               f"\n지금까지 실행한 것:\n{seen}\n\n"
               "요청에 답하는 데 더 필요한 tool 이 있으면 하나만 고르고, 충분하면 finish 를 골라라. 같은 tool 을 같은 입력으로 다시 부르지 마라. "
@@ -223,9 +218,9 @@ def _suggestion(draft, history, title, tags):
             "tags": tags or draft["tags"]}
 
 
-def _run_tool(conn, name, args, why, history, steps):
+def _run_tool(tools, name, args, why, history, steps):
     """tool 하나를 실행하고 history(다음 판단 · 최종 답의 재료)와 steps(실행 로그)에 남긴다."""
-    res = ALL_TOOLS[name](conn, **args)
+    res = tools.call(name, args)
     history.append({"action": name, "input": args, "ok": res["ok"], "why": why,
                     "result": res.get("data"), "error": res.get("error"), "brief": _brief(res)})
     steps.append({"step": len(history), "action": name, "input": args, "why": why, "ok": res["ok"],
@@ -233,12 +228,12 @@ def _run_tool(conn, name, args, why, history, steps):
     return res
 
 
-def _publish(conn, title, body, tags, allow_write, history, steps):
+def _publish(tools, title, body, tags, allow_write, history, steps):
     """글 작성의 마지막 단계 (LLM 없음, 규칙만): 중복 확인 → 권한 확인 → create_post. 하나라도 걸리면 초안만 돌려준다."""
     out = {"posted": False, "post": None, "comment_on": None, "title": title, "body": body, "tags": tags or []}
     if not (title and body):
         return {**out, "reason": "AI 가 글을 쓰지 못해 올리지 않았어요"}
-    dup = _run_tool(conn, "detect_duplicate", {"title": title, "body": body}, "게시 전 중복 확인", history, steps)
+    dup = _run_tool(tools, "detect_duplicate", {"title": title, "body": body}, "게시 전 중복 확인", history, steps)
     if not dup["ok"]:
         return {**out, "reason": "중복 확인을 못 해서 올리지 않았어요"}
     if dup["data"]["duplicate"]:
@@ -247,16 +242,24 @@ def _publish(conn, title, body, tags, allow_write, history, steps):
                 "reason": f"비슷한 글 #{top['id']} 이 이미 있어 올리지 않았어요 (유사도 {top['score']:.2f}). 그 글에 댓글로 보태는 걸 권해요"}
     if not allow_write:
         return {**out, "reason": "쓰기 권한이 없어 초안만 만들었어요 (배포 서버는 관리자 토큰 필요)"}
-    res = _run_tool(conn, "create_post", {"title": title, "body": body, "tags": tags or []}, "게시", history, steps)
+    res = _run_tool(tools, "create_post", {"title": title, "body": body, "tags": tags or []}, "게시", history, steps)
     if not res["ok"]:
         return {**out, "reason": f"저장하지 못했어요: {res['error']}"}
     return {**out, "posted": True, "post": {"id": res["data"]["id"], "title": res["data"]["title"]}, "reason": None}
 
 
-def run(conn, message, draft=None, allow_write=False):
+def run(conn, message, draft=None, allow_write=False, tools=None):
     """POST /api/agent/run. return: {answer, tools_used, sources, kind, steps, (draft 가 있으면) suggestion, (글 작성이면) publish}
-    allow_write: 글 작성 유형에서 실제로 저장해도 되는지 (웹은 관리자 토큰 규칙과 같게 정한다)."""
+    allow_write: 글 작성 유형에서 실제로 저장해도 되는지 (웹은 관리자 토큰 규칙과 같게 정한다).
+    tools: MCPTools (웹) 또는 DirectTools. 없으면 DirectTools(conn). conn 은 agent_runs 기록용."""
+    with tools or DirectTools(conn) as t:
+        return _run(conn, t, message, draft, allow_write)
+
+
+def _run(conn, tools, message, draft, allow_write):
     start = time.perf_counter()
+    plannable = {t["name"] for t in tools.tools} - WRITE_TOOLS  # 서버가 알려 준 tool 중 읽기 tool 만
+    tool_help = tools.help(exclude=WRITE_TOOLS)
     steps = []  # 실행 로그 (agent_runs.steps_json)
     info, note = _classify(message, draft)
     kind = info["kind"]
@@ -271,7 +274,7 @@ def run(conn, message, draft=None, allow_write=False):
                 if must and len(history) >= MAX_STEPS - 3:  # 글쓰기 점검 · 작성은 남은 단계로 필수 단계(최대 3개)를 꼭 채운다
                     nxt, why = must, "필수 단계"
                 else:
-                    nxt, why = _plan(kind, message, draft, history), "LLM 선택"
+                    nxt, why = _plan(kind, message, draft, history, tool_help), "LLM 선택"
                     if nxt is None and must:  # LLM 이 일찍 끝내도 중복 확인 · 태그 추천은 채운다
                         nxt, why = must, "필수 단계"
             except llm.LLMError as e:
@@ -285,7 +288,7 @@ def run(conn, message, draft=None, allow_write=False):
             if nxt is None:
                 break
         name, args = nxt
-        if name not in TOOLS:
+        if name not in plannable:
             steps.append({"step": "plan", "ok": False, "error": f"없는 tool: {name}"})
             use_llm = False
             continue
@@ -300,12 +303,12 @@ def run(conn, message, draft=None, allow_write=False):
             use_llm = False  # LLM 이 같은 걸 반복하면 남은 단계는 기본 순서로
             continue
         called.add(key)
-        _run_tool(conn, name, args, why, history, steps)
+        _run_tool(tools, name, args, why, history, steps)
     else:
         steps.append({"step": "plan", "ok": False, "error": f"최대 {MAX_STEPS}단계까지 실행하고 멈춤"})
 
     answer, title, tags, body, final_err = _final(kind, message, draft, history)
-    publish = _publish(conn, title, body, tags, allow_write, history, steps) if kind == "compose" else None
+    publish = _publish(tools, title, body, tags, allow_write, history, steps) if kind == "compose" else None
     if publish:
         answer += (f"\n\n게시했어요: [#{publish['post']['id']}] {publish['post']['title']}" if publish["posted"]
                    else f"\n\n올리지 않았어요: {publish['reason']}")
@@ -325,12 +328,11 @@ def run(conn, message, draft=None, allow_write=False):
         result["publish"] = publish
     try:
         conn.execute("INSERT INTO agent_runs (message, draft_json, kind, steps_json, tools_used, answer, ms, created_at) "
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                     "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                      (message, json.dumps(draft, ensure_ascii=False) if draft else None, kind,
                       json.dumps({"steps": steps, "results": [{k: v for k, v in h.items() if k != "brief"} for h in history]},
                                  ensure_ascii=False, default=str)[:20000],
                       json.dumps(result["tools_used"]), answer, round((time.perf_counter() - start) * 1000), db.now()))
-        conn.commit()
-    except sqlite3.Error:  # 로그를 못 남겨도 이미 만든 답은 돌려준다
+    except db.Error:  # 로그를 못 남겨도 이미 만든 답은 돌려준다
         log.warning("agent_runs 저장 실패", exc_info=True)
     return result

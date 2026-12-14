@@ -3,8 +3,8 @@
 읽기 tool 5개: search_posts, get_post, search_chunks(RAG 검색), detect_duplicate, list_tags
 쓰기 tool 1개: create_post (부른 쪽 AI 가 쓴 글을 그대로 저장만 한다)
 - 원칙: tool 은 데이터를 가져오거나 저장만 한다. 요약 · 답 · 추천 · 글 내용 같은 판단과 글쓰기는 부른 쪽 AI(Agent, MCP 클라이언트)가 한다
-- 쓰기 tool 은 Agent 가 스스로 고를 수 없다 (TOOLS 에 없음). "글 써줘" 흐름에서 코드가 중복 확인 · 권한 확인 뒤에만 부른다
-- 같은 함수를 두 곳에서 쓴다: Agent, mcp_server.py(실제 MCP 클라이언트용)
+- 쓰기 tool 은 Agent 가 스스로 고를 수 없다 (계획 단계 목록에서 뺀다). "글 써줘" 흐름에서 코드가 중복 확인 · 권한 확인 뒤에만 부른다
+- mcp_server.py 가 이 함수들을 MCP 서버로 내보내고, Agent 는 MCP 클라이언트로 그 서버를 부른다 (테스트는 함수를 직접)
 - 모든 tool 은 같은 모양으로 반환한다. 성공 {"ok": True, "data": ...} / 실패 {"ok": False, "error": "이유"}
 - 입력 검증 실패, 없는 글, LLM 오류는 예외로 밖에 던지지 않고 실패 모양으로 돌려준다
 - 호출마다 tool_logs 테이블에 (tool, 입력, 성공 여부, 결과 또는 오류, 걸린 ms) 를 남긴다
@@ -13,7 +13,6 @@ import functools
 import inspect
 import json
 import logging
-import sqlite3
 import time
 from datetime import date
 
@@ -58,13 +57,10 @@ def tool(fn):
         ms = round((time.perf_counter() - start) * 1000)
         output = json.dumps(res.get("data") if res["ok"] else res["error"], ensure_ascii=False, default=str)[:2000]
         try:
-            if not res["ok"]:
-                conn.rollback()  # 실패한 tool 이 반쯤 쓴 내용을 로그 commit 이 같이 확정하지 않게
-            conn.execute("INSERT INTO tool_logs (tool, input_json, ok, output, ms, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            conn.execute("INSERT INTO tool_logs (tool, input_json, ok, output, ms, created_at) VALUES (%s, %s, %s, %s, %s, %s)",
                          (fn.__name__, json.dumps(args_for_log, ensure_ascii=False, default=str)[:2000], int(res["ok"]),
                           output, ms, db.now()))
-            conn.commit()
-        except sqlite3.Error:  # DB 가 잠겨도 tool 결과는 돌려준다 (로그는 서버 로그로)
+        except db.Error:  # 로그를 못 남겨도 tool 결과는 돌려준다 (로그는 서버 로그로)
             log.warning("tool_logs 저장 실패: %s", fn.__name__, exc_info=True)
         return res
 
@@ -124,14 +120,14 @@ def search_posts(conn, keyword=None, tag=None, since=None, until=None, limit=20)
         raise ToolError("'limit'는 1~50 사이 정수여야 합니다")
     sql, params = "SELECT id, title, author, tags, created_at FROM posts WHERE 1=1", []
     if keyword:
-        sql += " AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')"
+        sql += " AND (title ILIKE %s ESCAPE '\\' OR body ILIKE %s ESCAPE '\\')"  # SQLite LIKE 처럼 대소문자 무시 (Git = git)
         esc = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")  # '%' 를 검색어로 넣어도 전체가 걸리지 않게
         params += [f"%{esc}%"] * 2
     if since:
-        sql += " AND created_at >= ?"
+        sql += " AND created_at >= %s"
         params.append(since)
     if until:
-        sql += " AND created_at < date(?, '+1 day')"
+        sql += " AND created_at < ((%s::date) + 1)::text"  # created_at 은 ISO 문자열이라 다음 날 0시 앞까지
         params.append(until)
     rows = [dict(r, tags=json.loads(r["tags"])) for r in conn.execute(sql + " ORDER BY created_at DESC", params)]
     if tag:  # 태그는 JSON 배열이라 파이썬에서 대소문자 무시로 거른다

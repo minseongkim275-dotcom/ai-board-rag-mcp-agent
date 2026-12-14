@@ -4,7 +4,6 @@ python seed.py --reset  # 기존 글/댓글을 모두 지우고 다시 넣음 (�
 seed/profile.json(손으로 쓴 프로필 글)과 seed/blog.json(티스토리에서 가져온 글)도 같이 넣는다. posts.json 은 옵시디언 가져오기가 덮어쓰므로 따로 둔다.
 """
 import json
-import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -65,15 +64,14 @@ def insert(conn, posts):
 
 
 if __name__ == "__main__":
-    load_dotenv()  # app.py 와 같은 DB_PATH 를 쓰도록
+    load_dotenv()  # app.py 와 같은 DATABASE_URL 을 쓰도록
     posts = load_all()
     check(posts)  # 잘못된 글이 있으면 DB를 건드리기 전에 멈춘다
 
-    conn = db.connect(os.environ.get("DB_PATH", "board.db"))
+    conn = db.connect()
     if "--reset" in sys.argv:
         conn.execute("DELETE FROM comments")
         conn.execute("DELETE FROM posts")
-        conn.commit()
 
     if conn.execute("SELECT COUNT(*) FROM posts").fetchone()[0]:
         sys.exit("이미 글이 있습니다. 다시 넣으려면 --reset")
