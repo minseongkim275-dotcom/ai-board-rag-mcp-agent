@@ -1,7 +1,9 @@
 """MCP tools: 게시판 기능을 AI 가 부를 수 있는 tool 로 정리한다.
 
-tool 5개: search_posts, get_post, search_chunks(RAG 검색), detect_duplicate, list_tags
-- 원칙: tool 은 사실(데이터)만 돌려준다. 요약 · 답 · 추천 같은 판단과 글쓰기는 부른 쪽 AI(Agent, MCP 클라이언트)가 한다
+읽기 tool 5개: search_posts, get_post, search_chunks(RAG 검색), detect_duplicate, list_tags
+쓰기 tool 1개: create_post (부른 쪽 AI 가 쓴 글을 그대로 저장만 한다)
+- 원칙: tool 은 데이터를 가져오거나 저장만 한다. 요약 · 답 · 추천 · 글 내용 같은 판단과 글쓰기는 부른 쪽 AI(Agent, MCP 클라이언트)가 한다
+- 쓰기 tool 은 Agent 가 스스로 고를 수 없다 (TOOLS 에 없음). "글 써줘" 흐름에서 코드가 중복 확인 · 권한 확인 뒤에만 부른다
 - 같은 함수를 두 곳에서 쓴다: Agent, mcp_server.py(실제 MCP 클라이언트용)
 - 모든 tool 은 같은 모양으로 반환한다. 성공 {"ok": True, "data": ...} / 실패 {"ok": False, "error": "이유"}
 - 입력 검증 실패, 없는 글, LLM 오류는 예외로 밖에 던지지 않고 실패 모양으로 돌려준다
@@ -95,6 +97,14 @@ def _date(value, name):
         raise ToolError(f"'{name}'는 2026-12-01 같은 날짜여야 합니다") from None
 
 
+def _tags(value):
+    if value is None:
+        return []
+    if not isinstance(value, list) or not all(isinstance(t, str) and len(t.strip()) <= 30 for t in value):
+        raise ToolError("'tags'는 30자 이하 문자열의 배열이어야 합니다")
+    return list(dict.fromkeys(t.strip() for t in value if t.strip()))[:10]  # 웹 글쓰기(app.tag_list)와 같은 규칙
+
+
 def _existing_post(conn, post_id):
     post = db.get_post(conn, _post_id(post_id))
     if post is None:
@@ -170,4 +180,18 @@ def search_chunks(conn, query, k=6):
             for h in rag.search(conn, query, k) if h["score"] >= rag.MIN_SCORE]
 
 
-TOOLS = [search_posts, get_post, search_chunks, detect_duplicate, list_tags]
+AI_AUTHOR = "AI 도우미"  # AI 가 올린 글은 작성자로 구분된다
+
+
+@tool
+def create_post(conn, title, body, tags=None, author=AI_AUTHOR):
+    """새 글을 저장한다 (내용은 부른 쪽 AI 가 쓴다, 여기서는 검증과 저장만). 웹 글쓰기 API 와 같은 길이 제한.
+    RAG 인덱스는 다음 검색 때 sync_index 가 이 글을 알아서 넣는다."""
+    title, body = _text(title, "title", 200), _text(body, "body", 20000)
+    tags, author = _tags(tags), _text(author, "author", 50)
+    p = db.create_post(conn, title, body, author, tags)
+    return {"id": p["id"], "title": p["title"], "author": p["author"], "tags": p["tags"], "created_at": p["created_at"]}
+
+
+TOOLS = [search_posts, get_post, search_chunks, detect_duplicate, list_tags]  # 읽기: Agent 가 골라 부를 수 있는 것
+WRITE_TOOLS = [create_post]  # 쓰기: MCP 클라이언트 또는 Agent 의 글 작성 흐름(코드)만 부른다

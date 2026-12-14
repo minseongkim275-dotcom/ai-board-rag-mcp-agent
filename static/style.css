@@ -320,3 +320,4 @@ textarea { min-height: 260px; resize: vertical; }
 
 /* 화면에는 안 보이고 화면 낭독기만 읽는 제목 */
 .sr-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.draft-body { white-space: pre-wrap; background: #f6f7fb; padding: 14px 16px; border-radius: 12px; max-height: 360px; overflow: auto; font-size: 14px; }

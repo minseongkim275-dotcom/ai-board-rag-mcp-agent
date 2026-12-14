@@ -30,7 +30,7 @@ const tagList = (tags) =>
 
 const postLink = (p) => el("a", { href: `/notes/${encodeURIComponent(p.id)}`, textContent: p.title });
 
-const KIND_NAMES = { question: "질문 답변", search: "글 찾기", summary: "요약", duplicate: "중복 확인", writing: "글쓰기 점검" };
+const KIND_NAMES = { question: "질문 답변", search: "글 찾기", summary: "요약", duplicate: "중복 확인", writing: "글쓰기 점검", compose: "글 작성" };
 
 // RAG / Agent 응답을 그린다. 응답 모양은 docs/DESIGN.md 의 API 계약 참고.
 function renderAI(box, data) {
@@ -45,6 +45,15 @@ function renderAI(box, data) {
           : s.duplicate === false ? el("li", { textContent: "추천: 새 글로 올리기" }) : null,
         s.title ? el("li", { textContent: `추천 제목: ${s.title}` }) : null,
         s.tags?.length ? el("li", {}, "추천 태그: ", tagList(s.tags)) : null));
+  }
+  const w = data.publish;  // 글 작성: 올렸으면 링크, 안 올렸으면 이유와 초안
+  if (w) {
+    box.append(el("h3", { textContent: w.posted ? "올린 글" : "작성한 초안 (올리지 않음)" }),
+      w.posted ? el("p", {}, postLink(w.post)) : el("p", { className: "muted", textContent: w.reason }),
+      w.comment_on ? el("p", {}, "비슷한 글: ", postLink(w.comment_on)) : null,
+      !w.posted && w.title ? el("p", { textContent: `제목: ${w.title}` }) : null,
+      !w.posted && w.tags?.length ? tagList(w.tags) : null,
+      !w.posted && w.body ? el("pre", { className: "draft-body", textContent: w.body }) : null);
   }
   // 출처 카드: 어떤 글을 근거로 답했는지 보여 준다
   box.append(el("h3", { textContent: s ? "관련 글" : "참고한 글" }),

@@ -100,7 +100,7 @@ AI 요청(`/api/rag/ask`, `/api/agent/run`, 요약)은 IP당 분당 `AI_PER_MIN`
 7. 글이 새로 써지면 인덱스를 갱신하는 시점을 정하기 (요청마다 재빌드 / 저장 시 추가)
 
 **Day 4: MCP** (`ai/mcp_tools.py`)
-8. tool 3개 이상 → 구현: `search_posts`, `get_post`, `search_chunks`, `detect_duplicate`, `list_tags` (모두 데이터만 반환)
+8. tool 3개 이상 → 구현: `search_posts`, `get_post`, `search_chunks`, `detect_duplicate`, `list_tags` (데이터만 반환) + 쓰기 `create_post` (저장만, Agent 는 글 작성 흐름에서 중복 · 권한 확인 뒤에만 부름)
 9. 각 tool에 입력 검증 → 실패 시 `{ok:false, error}`, 성공 시 `{ok:true, data}`, 호출 로그
 10. (선택) `mcp_server.py`: `mcp` 패키지의 FastMCP로 같은 함수를 tool로 노출하고 MCP Inspector로 확인
 

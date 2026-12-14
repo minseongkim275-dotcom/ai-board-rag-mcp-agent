@@ -118,7 +118,7 @@ def test_mcp_server_exposes_tools(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "m.db"))
     import mcp_server
     names = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
-    assert names == {"search_posts", "get_post", "search_chunks", "detect_duplicate", "list_tags"}
+    assert names == {"search_posts", "get_post", "search_chunks", "detect_duplicate", "list_tags", "create_post"}
     from mcp.server.mcpserver.exceptions import ToolError
     with pytest.raises(ToolError, match="없습니다"):  # 빈 DB → MCP 클라이언트에는 isError + 이유로 간다
         asyncio.run(mcp_server.server.call_tool("get_post", {"post_id": 1}))
@@ -143,3 +143,12 @@ def test_search_chunks_returns_evidence_without_generation(conn, monkeypatch):
     monkeypatch.setattr(rag, "MIN_SCORE", 1.01)
     assert mcp_tools.search_chunks(conn, "스레드")["data"] == []    # 근거 기준 미만은 빼서 빈 배열 = 근거 없음
     assert mcp_tools.search_chunks(conn, "q", k=0)["ok"] is False
+
+
+def test_create_post_validates_and_saves(conn):
+    assert mcp_tools.create_post(conn, "", "본문")["ok"] is False
+    assert mcp_tools.create_post(conn, "제목", "본문", tags="os")["ok"] is False          # 배열이 아니면 거절
+    assert mcp_tools.create_post(conn, "제목", "x" * 20001)["ok"] is False               # 웹 글쓰기와 같은 길이 제한
+    res = mcp_tools.create_post(conn, " 새 글 ", "본문", tags=["git", "git", " "])
+    assert res["ok"] and res["data"]["title"] == "새 글" and res["data"]["tags"] == ["git"]
+    assert db.get_post(conn, res["data"]["id"])["author"] == mcp_tools.AI_AUTHOR         # AI 가 쓴 글은 작성자로 구분
