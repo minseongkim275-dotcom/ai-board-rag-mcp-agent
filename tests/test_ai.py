@@ -9,11 +9,12 @@ from ai import llm, mcp_tools, rag
 
 
 @pytest.fixture
-def conn(tmp_path):
-    c = db.connect(str(tmp_path / "t.db"))
+def conn(pg):
+    c = db.connect(*pg)
     db.create_post(c, "스레드 문맥 교환", "스레드는 주소 공간을 공유해서 문맥 교환이 싸다.", "a", ["os", "thread"], "2026-10-01T09:00:00")
     db.create_post(c, "퀵 정렬", "피벗을 고르고 작은 값과 큰 값으로 나눈다. " * 30, "b", ["algorithm"], "2026-09-01T09:00:00")
-    return c
+    yield c
+    c.close()
 
 
 def test_chunk_respects_size_and_overlap():
@@ -87,15 +88,17 @@ def test_tools_validate_input_and_never_raise(conn, call, error):
 def test_tools_return_data_and_write_logs(conn, monkeypatch):
     assert [p["id"] for p in mcp_tools.search_posts(conn, tag="OS")["data"]] == [1]          # 태그는 대소문자 무시
     assert [p["id"] for p in mcp_tools.search_posts(conn, keyword="피벗")["data"]] == [2]
+    db.create_post(conn, "Python GIL", "Git 과 Docker", "c", [])
+    assert [p["title"] for p in mcp_tools.search_posts(conn, keyword="python")["data"]] == ["Python GIL"]  # 영어는 대소문자 무시 (ILIKE)
     assert [p["id"] for p in mcp_tools.search_posts(conn, since="2026-10-01", until="2026-10-01")["data"]] == [1]
     assert mcp_tools.search_posts(conn, keyword="없는말")["data"] == []                        # 없으면 실패가 아니라 빈 배열
     assert mcp_tools.get_post(conn, 1)["data"]["title"] == "스레드 문맥 교환"
     assert mcp_tools.list_tags(conn)["data"] == [{"tag": t, "count": 1} for t in ("algorithm", "os", "thread")]
     assert mcp_tools.get_post(conn, 999)["ok"] is False
     logs = conn.execute("SELECT tool, input_json, ok, output FROM tool_logs ORDER BY id").fetchall()
-    assert len(logs) == 7 and [r["ok"] for r in logs].count(0) == 1
+    assert len(logs) == 8 and [r["ok"] for r in logs].count(0) == 1
     assert json.loads(logs[0]["input_json"])["tag"] == "OS"
-    assert "없습니다" in logs[6]["output"]
+    assert "없습니다" in logs[-1]["output"]
 
 
 def test_tools_never_call_generation_model(conn, monkeypatch):
@@ -114,8 +117,9 @@ def test_detect_duplicate_uses_rag_scores(conn, monkeypatch):
     assert mcp_tools.detect_duplicate(conn, "스레드 문맥 교환", "스레드")["data"]["duplicate"] is False
 
 
-def test_mcp_server_exposes_tools(tmp_path, monkeypatch):
-    monkeypatch.setenv("DB_PATH", str(tmp_path / "m.db"))
+def test_mcp_server_exposes_tools(pg, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", pg[0])
+    monkeypatch.setenv("DB_SCHEMA", pg[1])
     import mcp_server
     names = {t.name for t in asyncio.run(mcp_server.server.list_tools())}
     assert names == {"search_posts", "get_post", "search_chunks", "detect_duplicate", "list_tags", "create_post"}
@@ -152,3 +156,27 @@ def test_create_post_validates_and_saves(conn):
     res = mcp_tools.create_post(conn, " 새 글 ", "본문", tags=["git", "git", " "])
     assert res["ok"] and res["data"]["title"] == "새 글" and res["data"]["tags"] == ["git"]
     assert db.get_post(conn, res["data"]["id"])["author"] == mcp_tools.AI_AUTHOR         # AI 가 쓴 글은 작성자로 구분
+
+
+def test_sync_index_from_two_processes_does_not_collide(pg, monkeypatch):
+    """Agent 마다 MCP 서버 프로세스가 따로라 프로세스 안 락(_lock)으로는 못 막는다. 둘이 같은 새 글을 동시에 넣어도 DB 락으로 줄을 선다."""
+    import contextlib
+    import threading
+    monkeypatch.setattr(rag, "_lock", contextlib.nullcontext())  # 다른 프로세스처럼: 프로세스 안 락 없음
+    conns = [db.connect(*pg) for _ in range(2)]
+    db.create_post(conns[0], "새 글", "본문 " * 50, "a", [])
+    both_read = threading.Barrier(2)  # 두 쪽 모두 "인덱스가 낡았다"고 본 뒤에 넣기 시작하게
+    real_embed = rag.embed
+    monkeypatch.setattr(rag, "embed", lambda texts, *a, **k: (both_read.wait(5), real_embed(texts, *a, **k))[1])
+    errors = []
+    def sync(c):
+        try:
+            rag.sync_index(c)
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+    threads = [threading.Thread(target=sync, args=(c,)) for c in conns]
+    [t.start() for t in threads]
+    [t.join(20) for t in threads]
+    assert errors == []
+    assert conns[0].execute("SELECT COUNT(*) FROM rag_chunks").fetchone()[0] == len(rag.doc_chunks(rag.build_documents(db.all_posts_with_comments(conns[0]))[0]))
+    [c.close() for c in conns]

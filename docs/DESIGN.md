@@ -21,19 +21,19 @@ LLM 호출이 실패하면(`ai/llm.LLMError`) **502**.
    │       쓰기·댓글·AI 는 static/common.js 가 fetch 로 /api 호출
    │
    ▼
-Flask app.py ──── db.py ──── SQLite (board.db)
+Flask app.py ──── db.py ──── PostgreSQL + pgvector (Docker)
    │                  ▲
-   ├─ /api/rag/ask ──► ai/rag.py ───────┤  (numpy 코사인, 벡터는 SQLite rag_chunks)
-   ├─ /api/agent/run ► ai/agent.py ─┬─► ai/mcp_tools.py ──┤
-   │                                └─► ai/rag.py
+   ├─ /api/rag/ask ──► ai/rag.py ───────┤  (pgvector 코사인 거리, 벡터는 rag_chunks.vec)
+   ├─ /api/agent/run ► ai/agent.py ── ai/mcp_client.py ══ stdio MCP ══► mcp_server.py (자식 프로세스)
+   │                                                                      └─► ai/mcp_tools.py ──┘
    └─ /api/posts/<id>/summary ► ai/llm.py 로 바로 요약 (Agent 없는 화면 전용)
 
-mcp_server.py ── MCPServer(mcp 2.x)로 ai/mcp_tools.py 함수를 tool로 노출 ── MCP 클라이언트/Inspector
+mcp_server.py ── MCPServer(mcp 2.x)로 ai/mcp_tools.py 함수를 tool로 노출 ── 우리 Agent, 외부 MCP 클라이언트/Inspector
 ai/rag.py · ai/agent.py ── ai/llm.py ── OpenAI 또는 Gemini REST (MCP tool 은 임베딩만, 생성 모델은 안 씀)
 ```
-`db.py`의 함수는 Flask 없이 `sqlite3` 연결만 받는다. 그래서 MCP 서버처럼 별도 프로세스에서도
-`db.connect()`로 같은 함수를 재사용할 수 있다. `DB_PATH`가 상대 경로면 실행 위치가 아니라 프로젝트 폴더
-기준이라, MCP 클라이언트가 다른 폴더에서 서버를 띄워도 같은 `board.db`를 연다.
+`db.py`의 함수는 Flask 없이 DB 연결만 받는다. 그래서 MCP 서버처럼 별도 프로세스에서도
+`db.connect()`로 같은 함수를 재사용한다. 주소는 `DATABASE_URL` 하나라서 MCP 서버를 어느 폴더에서 띄워도 같은 DB 를 연다.
+연결은 autocommit 이고, 여러 문장을 한 번에 바꾸는 곳(RAG 인덱스 갱신, 데이터 옮기기)만 `conn.transaction()` 으로 묶는다.
 
 ## 화면
 | 경로 | 화면 | 과제 요건 |
@@ -44,7 +44,7 @@ ai/rag.py · ai/agent.py ── ai/llm.py ── OpenAI 또는 Gemini REST (MCP 
 | `/notes/new` | 제목·본문·태그 입력, **AI로 점검** 버튼 (중복 가능성, 새 글/댓글 추천, 추천 제목·태그, 관련 글, 사용한 tool), 저장 | 게시글 작성 + 통합 시나리오 |
 | `/ask` (`?q=`) | 질문 입력 → 답변 + 참고 글 (RAG / Agent 선택) | AI 도우미 |
 
-## 데이터 모델 (SQLite)
+## 데이터 모델 (PostgreSQL)
 ```sql
 posts(id, title, body, author, tags /* JSON 배열 문자열 */, created_at)
 comments(id, post_id → posts.id, author, body, created_at)
@@ -52,8 +52,8 @@ comments(id, post_id → posts.id, author, body, created_at)
 태그는 단순화를 위해 JSON 문자열로 저장한다. 태그 통계(주간 리포트)가 필요해지면 `post_tags` 테이블로 분리한다.
 
 AI 테이블:
-- `rag_chunks(post_id, idx, doc_hash, text, vec)`: RAG 조각과 벡터 (float32 BLOB)
-- `embed_cache(key, vec)`: 같은 텍스트를 다시 임베딩하지 않게
+- `rag_chunks(post_id, idx, doc_hash, text, vec)`: RAG 조각과 벡터 (pgvector `vector`. 차원을 고정하지 않아 테스트의 64차원 가짜 임베딩도 들어간다)
+- `embed_cache(key, vec)`: 같은 텍스트를 다시 임베딩하지 않게 (float32 바이트 `BYTEA`, 검색에 안 쓰므로)
 - `tool_logs(id, tool, input_json, ok, output, ms, created_at)`: MCP 호출 로그
 - `agent_runs(id, message, draft_json, kind, steps_json, tools_used, answer, ms, created_at)`: Agent 실행 로그
 

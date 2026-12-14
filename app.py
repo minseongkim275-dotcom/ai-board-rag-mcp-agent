@@ -13,6 +13,7 @@ from werkzeug.exceptions import HTTPException
 
 import db
 from ai import agent, llm, rag
+from ai.mcp_client import MCPTools
 
 load_dotenv()
 
@@ -66,9 +67,11 @@ def fmt_date(s):
     return s[:16].replace("T", " ").replace("-", ".").replace(" 00:00", "")
 
 
-def create_app(db_path=None):
+def create_app(database_url=None, db_schema=None):
+    """database_url 이 없으면 환경변수 DATABASE_URL. db_schema 는 테스트가 테스트마다 다른 스키마를 쓰려고."""
     app = Flask(__name__, static_folder="static", static_url_path="")
-    app.config["DB_PATH"] = db_path or os.environ.get("DB_PATH", "board.db")
+    app.config["DATABASE_URL"] = database_url or os.environ.get("DATABASE_URL")
+    app.config["DB_SCHEMA"] = db_schema
     app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024  # 요청 본문 1MB 제한 (넘으면 413)
     app.config["AI_PER_MIN"] = int(os.environ.get("AI_PER_MIN", "10"))  # IP당 분당 AI 요청 수
     app.json.ensure_ascii = False
@@ -83,7 +86,7 @@ def create_app(db_path=None):
 
     def conn():
         if "db" not in g:
-            g.db = db.connect(app.config["DB_PATH"])
+            g.db = db.connect(app.config["DATABASE_URL"], app.config["DB_SCHEMA"])
         return g.db
 
     @app.teardown_appcontext
@@ -265,7 +268,11 @@ def create_app(db_path=None):
         # "글 써줘" 로 실제 저장까지 하려면 글쓰기 API 와 같은 권한 규칙 (ADMIN_TOKEN 이 있으면 토큰 필요)
         token = os.environ.get("ADMIN_TOKEN")
         allow_write = not token or hmac.compare_digest(request.headers.get("X-Admin-Token", ""), token)
-        return jsonify(agent.run(conn(), text_field(data, "message", 2000), draft, allow_write))
+        message = text_field(data, "message", 2000)
+        # Agent 는 MCP 클라이언트: 요청마다 mcp_server.py 를 띄워 stdio 로 tool 을 부른다 (AGENT_TRANSPORT=direct 면 같은 프로세스)
+        tools = (MCPTools(app.config["DATABASE_URL"], app.config["DB_SCHEMA"])
+                 if os.environ.get("AGENT_TRANSPORT", "mcp") == "mcp" else None)
+        return jsonify(agent.run(conn(), message, draft, allow_write, tools))
 
     return app
 

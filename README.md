@@ -8,10 +8,13 @@
 python -m venv .venv          # (선택) 폴더 경로에 한글이 있으면 실패할 수 있다. 그러면 이 두 줄은 건너뛴다
 .venv\Scripts\activate        # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-copy .env.example .env        # macOS/Linux: cp, 그리고 OPENAI_API_KEY (또는 GEMINI_API_KEY) 입력
-python seed.py                # seed/posts.json 형식 검사 후 -> board.db
+copy .env.example .env        # macOS/Linux: cp, 그리고 OPENAI_API_KEY (또는 GEMINI_API_KEY) 와 DB 비밀번호 입력
+# PostgreSQL 17 + pgvector (Docker). 비밀번호는 .env 의 DATABASE_URL 과 같게
+docker run -d --name ai-board-pg -e POSTGRES_PASSWORD=비밀번호 -e POSTGRES_DB=ai_board -p 127.0.0.1:5433:5432 -v ai-board-pgdata:/var/lib/postgresql/data pgvector/pgvector:pg17
+docker exec ai-board-pg psql -U postgres -c "CREATE DATABASE ai_board_test"   # 테스트 전용 (테스트마다 임시 스키마)
+python seed.py                # seed/posts.json 형식 검사 후 -> Postgres (예전 SQLite 파일은 python scripts/sqlite_to_pg.py board.db)
 python app.py                 # http://127.0.0.1:5000  (디버거는 FLASK_DEBUG=1 일 때만)
-python -m pytest -m "not live"  # API · 화면 · RAG · MCP 테스트 (가짜 임베딩, 네트워크 없음)
+python -m pytest -m "not live"  # API · 화면 · RAG · MCP · Agent 테스트 (가짜 임베딩, 외부 API 없음, TEST_DATABASE_URL 필요)
 python scripts/eval_rag.py    # RAG 평가 3단계 (실제 API, 처음 한 번 1분 남짓)
 python mcp_server.py          # MCP 서버 (stdio). 확인: npx @modelcontextprotocol/inspector python mcp_server.py
 ```
@@ -21,7 +24,10 @@ python mcp_server.py          # MCP 서버 (stdio). 확인: npx @modelcontextpro
 | `OPENAI_API_KEY` | OpenAI 키 (답변 `gpt-5.4-mini`, 임베딩 `text-embedding-3-large`) |
 | `GEMINI_API_KEY` | OpenAI 키가 없을 때 쓰는 Gemini 키 |
 | `LLM_CHAT_MODEL` / `LLM_EMBED_MODEL` | (선택) 모델 바꾸기 |
-| `DB_PATH` | SQLite 파일 경로 (기본 `board.db`) |
+| `DATABASE_URL` | PostgreSQL 주소 (`postgresql://postgres:비밀번호@127.0.0.1:5433/ai_board`). `localhost` 대신 `127.0.0.1`: Windows 에서 localhost 는 IPv6 를 먼저 시도해 연결마다 2초씩 늦었다 |
+| `TEST_DATABASE_URL` | 테스트용 데이터베이스 (게시판 DB 와 따로) |
+| `DB_SCHEMA` | (선택) `mcp_server.py` 가 쓸 스키마. Agent 는 자기 스키마를 자식 서버에 넘긴다 |
+| `AGENT_TRANSPORT` | `mcp`(기본): Agent 가 요청마다 `mcp_server.py` 를 띄워 MCP 로 tool 을 부름. `direct`: 같은 프로세스에서 함수 호출 |
 
 ### seed 데이터
 | 파일 | 내용 | 만드는 법 |
@@ -57,13 +63,14 @@ AI 호출이 실패하면 502. Agent 는 LLM 이 안 돼도 기본 순서로 too
 ## 데이터 구조
 ## RAG 구현 방식
 ```
-글(제목·태그·본문·댓글) ─► 문서 ─► 조각(1600자, 200자 겹침) ─► 임베딩(768차원) ─► SQLite rag_chunks
-질문 ─► 임베딩 ─► 모든 조각과 코사인 ─► 상위 6조각 ─► 0.47 넘는 것만 ─► 글별로 묶어 최대 4개 글 ─► LLM ─► 답 + [#글번호]
+글(제목·태그·본문·댓글) ─► 문서 ─► 조각(1600자, 200자 겹침) ─► 임베딩(768차원) ─► Postgres rag_chunks (pgvector)
+질문 ─► 임베딩 ─► pgvector 코사인 거리(<=>) 순 ─► 상위 6조각 ─► 0.47 넘는 것만 ─► 글별로 묶어 최대 4개 글 ─► LLM ─► 답 + [#글번호]
                                                        └ 하나도 없으면 LLM 을 부르지 않고 "근거가 부족해 답하지 않겠습니다"
 ```
 - **문서**: 조각마다 `제목: … / 태그: …` 머리말을 붙여 임베딩한다 (본문 중간 조각도 어느 글인지 알게). 댓글은 본문과 **다른 조각**으로 둔다.
 - **조각 나누기**: 1600자로 자르되 문단(`\n\n`) · 줄 · 문장 끝에서 끊는다. 이웃 조각은 200자 겹친다.
-- **저장**: numpy 벡터를 SQLite BLOB 으로 (글 43개 → 309조각이라 따로 벡터 DB 가 필요 없다). 글마다 내용 해시를 두고, 글 · 댓글이 바뀐 글만 다시 임베딩한다
+- **저장**: PostgreSQL + pgvector 의 `vector` 컬럼. 유사도 계산과 정렬을 DB 가 한다 (`ORDER BY vec <=> 질문벡터`, 점수 = 1 - 거리).
+  309조각이라 인덱스 없이 전체를 훑는다 (HNSW 인덱스는 조각이 수만 개가 되면). 글마다 내용 해시를 두고, 글 · 댓글이 바뀐 글만 다시 임베딩한다
   (질문이 올 때 확인). 같은 텍스트의 임베딩은 `embed_cache` 에 남겨 다시 돈을 쓰지 않는다.
 - **출처**: LLM 이 본문에 단 `[#번호]` 중 **실제로 검색된 글만** 출처로 돌려준다. 없는 번호를 지어내도 출처에 들어가지 않는다
   (답에 번호가 하나도 없으면 LLM 에 준 글 전부를 출처로, "근거가 부족"이라고만 답하면 출처 없음).
@@ -89,7 +96,10 @@ AI 호출이 실패하면 502. Agent 는 LLM 이 안 돼도 기본 순서로 too
 - 3단계 답변 확인: 18/18 (출처가 모두 검색 결과 안 + 정답 글 포함, 무관 질문 4개는 모두 근거 부족).
 
 ## MCP tool 목록
-`ai/mcp_tools.py` 의 함수 6개가 tool 이다 (읽기 5개 + 쓰기 `create_post`). Agent 는 함수를 바로 부르고, `mcp_server.py` 는 같은 함수를 MCP(stdio)로 내보낸다.
+`ai/mcp_tools.py` 의 함수 6개가 tool 이다 (읽기 5개 + 쓰기 `create_post`). `mcp_server.py` 가 이 함수를 MCP(stdio) 서버로 내보내고,
+Agent 는 **MCP 클라이언트**(`ai/mcp_client.py`)로 요청마다 서버 프로세스를 띄워 `list_tools` 로 tool 이름 · 설명 · 입력 스키마를 받고 `call_tool` 로 실행한다.
+서버는 결과를 `structuredContent`(JSON)로, 실패는 `isError` + 이유로 돌려주고, 클라이언트가 이걸 다시 `{ok, data | error}` 로 바꾼다.
+같은 서버를 Claude Desktop · MCP Inspector 같은 외부 MCP 클라이언트도 그대로 쓸 수 있다.
 
 **설계 원칙: tool 은 사실(데이터)만 돌려주고, 요약 · 답 · 추천 같은 판단과 글쓰기는 부른 쪽 AI(Agent, MCP 클라이언트)가 한다.**
 처음에는 `summarize_thread` · `suggest_tags` · `rag_ask` 가 tool 안에서 생성 모델을 불렀는데, 그러면 tool 안 LLM 이 쓴 글을 Agent LLM 이 다시 쓰는
@@ -108,12 +118,13 @@ AI 호출이 실패하면 502. Agent 는 LLM 이 안 돼도 기본 순서로 too
 | `list_tags` | limit | 게시판에서 쓰는 태그와 글 수 (많이 쓴 순). 태그 추천 때 기존 태그를 우선하는 재료 | limit 1~200 |
 | `create_post` | title, body, tags | 부른 쪽 AI 가 쓴 글을 저장만 한다 (작성자 "AI 도우미"). 인덱스는 다음 검색 때 자동 반영 | 웹 글쓰기와 같은 길이 제한, 태그 30자 · 최대 10개 |
 
-AI 사용: `search_posts` · `get_post` · `list_tags` 는 SQLite 만, `search_chunks` · `detect_duplicate` 는 임베딩(질문을 벡터로) + numpy 코사인. 생성 모델은 없다.
+AI 사용: `search_posts` · `get_post` · `list_tags` 는 SQL 만, `search_chunks` · `detect_duplicate` 는 임베딩(질문을 벡터로) + pgvector 검색. 생성 모델은 없다.
 
 `detect_duplicate` 기준값도 재서 정했다: 글을 그대로 베낌 0.96, 이미 답이 있는 같은 질문 0.65~0.72, 주제만 비슷함 0.53~0.60 → 중복 0.62, 후보 0.47.
 
 ## 테스트 질문 5개와 결과
-(`board.db`, gpt-5.4-mini + text-embedding-3-large, 1600/200, MIN_SCORE 0.47. 글 번호는 DB 마다 다를 수 있어 제목으로 적는다)
+(SQLite 시절 `board.db`, gpt-5.4-mini + text-embedding-3-large, 1600/200, MIN_SCORE 0.47. 글 번호는 DB 마다 다를 수 있어 제목으로 적는다.
+Postgres 로 옮긴 뒤 같은 벡터로 평가 질문 18개를 다시 검색해 상위 6조각의 순서 · 점수가 18개 모두 같은 것을 확인했다 (API 호출 없음))
 
 | 질문 | 1등 점수 | 답변 요약 | 출처 |
 |---|---|---|---|
@@ -136,6 +147,8 @@ AI 사용: `search_posts` · `get_post` · `list_tags` 는 SQLite 만, `search_c
 | writing 글쓰기 점검 | (글쓰기 화면 "AI로 점검") | `detect_duplicate` → (중복이면) `get_post` → `list_tags` |
 | compose 글 작성 | Git rebase 정리 글 써줘 | `search_chunks` → `list_tags` → (최종 답이 글을 씀) → `detect_duplicate` → `create_post` |
 
+- **MCP 로 부른다**: Agent 는 `mcp_server.py` 자식 프로세스와 stdio 로 MCP 세션을 연다. 계획 프롬프트의 tool 설명도 서버가 `list_tools` 로 알려 준 것이다
+  (쓰기 tool 은 클라이언트가 목록에서 뺀다). 서버 띄우기가 요청마다 약 2초 든다. 하는 일은 같은 함수 호출이라 학습 · 구조 확인용 선택이다.
 - tool: 읽기 tool 5개 (데이터만). 최종 답 LLM 이 tool 결과 원문(검색 조각, 글 본문 · 댓글, 태그 목록)을 보고 답 · 요약 · 추천 제목 · 태그를
   **한 번에** 쓴다. 글을 언급하면 `[#번호]`, 출처는 답이 인용한 글만. 검색 조각이 하나도 없으면 최종 LLM 도 부르지 않고 "근거가 부족해 답하지 않겠습니다".
 - 질문하기 버튼(`/api/rag/ask`)은 Agent 없이 RAG 혼자 검색 → 답 생성까지 한다 (`ai/rag.py` 의 `ask`).

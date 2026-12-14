@@ -3,8 +3,8 @@
 흐름
   1. build_documents: 글(제목, 태그, 본문, 댓글) → 문서
   2. chunk:           긴 문서 → CHUNK_SIZE 글자 조각 (OVERLAP 만큼 겹침). 조각마다 앞에 제목·태그를 붙인다
-  3. 인덱스:           조각을 임베딩(ai/llm.py: OpenAI 또는 Gemini)해 SQLite rag_chunks 에 저장. 글이 바뀐 것만 다시 만든다
-  4. search:          질문 임베딩과 코사인 유사도로 top-k 조각
+  3. 인덱스:           조각을 임베딩(ai/llm.py: OpenAI 또는 Gemini)해 Postgres rag_chunks.vec(pgvector)에 저장. 글이 바뀐 것만 다시 만든다
+  4. search:          DB 안에서 질문 벡터와 코사인 거리(<=>)로 정렬해 top-k 조각
   5. ask:             MIN_SCORE 를 넘는 조각만 context 로 → LLM → 출처 [#id] 가 붙은 답
 
 설정값(CHUNK_SIZE, OVERLAP, TOP_K, MIN_SCORE)은 scripts/eval_rag.py 의 숫자로 골랐다 (README 참고).
@@ -74,10 +74,7 @@ def embed(texts, task="RETRIEVAL_DOCUMENT", conn=None):
     keys = [key(t) for t in texts]
     cached = {}
     if conn is not None:
-        for i in range(0, len(keys), 500):  # SQLite 의 ? 개수 제한
-            part = keys[i:i + 500]
-            cached.update(conn.execute(f"SELECT key, vec FROM embed_cache WHERE key IN ({','.join('?' * len(part))})",
-                                       part).fetchall())
+        cached.update((k, bytes(v)) for k, v in conn.execute("SELECT key, vec FROM embed_cache WHERE key = ANY(%s)", (keys,)))
     missing = [i for i, k in enumerate(keys) if k not in cached]
     for s in range(0, len(missing), 30):  # 30개씩 받아 바로 저장: 한도에 걸려 중간에 멈춰도 받은 것은 남는다
         part = missing[s:s + 30]
@@ -86,10 +83,15 @@ def embed(texts, task="RETRIEVAL_DOCUMENT", conn=None):
         for i, vec in zip(part, v):
             cached[keys[i]] = vec.tobytes()
         if conn is not None:
-            conn.executemany("INSERT OR REPLACE INTO embed_cache (key, vec) VALUES (?, ?)",
-                             [(keys[i], cached[keys[i]]) for i in part])
-            conn.commit()
+            with conn.cursor() as cur:
+                cur.executemany("INSERT INTO embed_cache (key, vec) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET vec = EXCLUDED.vec",
+                                [(keys[i], cached[keys[i]]) for i in part])
     return np.stack([np.frombuffer(cached[k], dtype=np.float32) for k in keys]) if keys else np.zeros((0, llm.EMBED_DIM), np.float32)
+
+
+def to_pgvector(v):
+    """numpy 벡터 → pgvector 텍스트 '[0.1,0.2,...]' (SQL 에서 ::vector 로 받는다)."""
+    return "[" + ",".join(f"{x:.9g}" for x in np.asarray(v, dtype=np.float32)) + "]"
 
 
 def _doc_hash(doc):
@@ -107,27 +109,28 @@ def sync_index(conn):
     pieces = [(d, i, c) for d in stale for i, c in enumerate(doc_chunks(d))]
     # 임베딩(네트워크, 한도에 걸리면 수십 초)은 락 밖에서: 느린 글 하나가 다른 질문을 막지 않게. 두 요청이 겹치면 API 를 두 번 부를 수 있지만 결과는 같다
     vecs = embed([f"{d['header']}\n\n{c}" for d, _, c in pieces], conn=conn) if pieces else []
-    with _lock:  # 지우기 + 넣기는 한 번에 (두 요청이 같은 글을 동시에 넣다 PK 가 겹치지 않게)
-        for pid in gone | {d["post_id"] for d in stale}:
-            conn.execute("DELETE FROM rag_chunks WHERE post_id = ?", (pid,))
-        conn.executemany("INSERT INTO rag_chunks (post_id, idx, doc_hash, text, vec) VALUES (?, ?, ?, ?, ?)",
-                         [(d["post_id"], i, _doc_hash(d), c, v.tobytes()) for (d, i, c), v in zip(pieces, vecs)])
-        conn.commit()
+    with _lock, conn.transaction(), conn.cursor() as cur:  # 지우기 + 넣기는 한 번에 (중간에 실패하면 둘 다 취소)
+        # _lock 은 이 프로세스 안만 막는다. Agent 마다 MCP 서버 프로세스가 따로 돌아서 DB 락으로도 줄을 세운다
+        # (안 그러면 두 프로세스가 같은 글을 동시에 넣다가 기본 키 충돌). 트랜잭션이 끝나면 풀린다
+        cur.execute("SELECT pg_advisory_xact_lock(hashtext(current_schema() || '.rag_chunks'))")
+        cur.execute("DELETE FROM rag_chunks WHERE post_id = ANY(%s)", (list(gone | {d["post_id"] for d in stale}),))
+        cur.executemany("INSERT INTO rag_chunks (post_id, idx, doc_hash, text, vec) VALUES (%s, %s, %s, %s, %s::vector)",
+                        [(d["post_id"], i, _doc_hash(d), c, to_pgvector(v)) for (d, i, c), v in zip(pieces, vecs)])
         return len(pieces)
 
 
 def search(conn, question, k=None):
     """질문과 가장 비슷한 조각 top-k. return: [{post_id, title, chunk, score}] (score 내림차순)"""
     sync_index(conn)
-    rows = conn.execute("SELECT r.post_id, p.title, r.text, r.vec FROM rag_chunks r "
-                        "JOIN posts p ON p.id = r.post_id").fetchall()
-    if not rows:
-        return []
-    mat = np.frombuffer(b"".join(r["vec"] for r in rows), dtype=np.float32).reshape(len(rows), -1)
-    scores = mat @ embed([question], "RETRIEVAL_QUERY", conn)[0]
-    top = np.argsort(-scores)[: k or TOP_K]
-    return [{"post_id": rows[i]["post_id"], "title": rows[i]["title"], "chunk": rows[i]["text"],
-             "score": round(float(scores[i]), 4)} for i in top]
+    if conn.execute("SELECT NOT EXISTS (SELECT 1 FROM rag_chunks)").fetchone()[0]:
+        return []  # 글이 없으면 질문을 임베딩하지 않는다
+    q = to_pgvector(embed([question], "RETRIEVAL_QUERY", conn)[0])
+    # <=> 는 코사인 거리 (1 - 코사인 유사도). 벡터가 정규화돼 있어 1 - 거리 = 내적 = 예전 numpy 점수와 같다
+    rows = conn.execute("SELECT r.post_id, p.title, r.text, 1 - (r.vec <=> %s::vector) AS score FROM rag_chunks r "
+                        "JOIN posts p ON p.id = r.post_id ORDER BY r.vec <=> %s::vector, r.post_id, r.idx LIMIT %s",
+                        (q, q, k or TOP_K)).fetchall()
+    return [{"post_id": r["post_id"], "title": r["title"], "chunk": r["text"], "score": round(float(r["score"]), 4)}
+            for r in rows]
 
 
 SYSTEM = """너는 개발 학습 게시판의 AI 도우미다. 아래 [자료]에 있는 게시글 내용만 근거로 한국어로 답한다.

@@ -8,17 +8,18 @@ from ai import agent, llm, rag
 
 
 @pytest.fixture
-def client(tmp_path):
+def client(pg):
     from app import create_app
-    return create_app(str(tmp_path / "web.db")).test_client()
+    return create_app(*pg).test_client()
 
 
 @pytest.fixture
-def conn(tmp_path):
-    c = db.connect(str(tmp_path / "t.db"))
+def conn(pg):
+    c = db.connect(*pg)
     db.create_post(c, "스레드 문맥 교환", "스레드는 주소 공간을 공유해서 문맥 교환이 싸다.", "a", ["os"], "2026-10-01T09:00:00")
     db.create_post(c, "퀵 정렬", "피벗을 고르고 나눈다.", "b", ["algorithm"], "2026-09-01T09:00:00")
-    return c
+    yield c
+    c.close()
 
 
 def script(monkeypatch, kind, plans, final='{"answer": "정리한 답 [#1]", "title": "더 나은 제목", "tags": ["os", "os", "", 3]}'):
@@ -221,3 +222,17 @@ def test_compose_route_follows_admin_token(client, monkeypatch):
     assert r["publish"]["posted"] is False
     r = client.post("/api/agent/run", json={"message": "Git 글 써줘"}, headers={"X-Admin-Token": "s3cret"}).get_json()
     assert r["publish"]["posted"] is True
+
+
+def test_agent_calls_tools_through_real_mcp_server(conn, pg):
+    """웹과 같은 길: mcp_server.py 를 자식 프로세스로 띄워 stdio 로 list_tools · call_tool (임베딩이 필요 없는 get_post 만)."""
+    from ai.mcp_client import MCPTools
+    with MCPTools(*pg) as t:
+        assert {x["name"] for x in t.tools} == {"search_posts", "get_post", "search_chunks", "detect_duplicate", "list_tags", "create_post"}
+        assert "create_post" not in t.help(exclude=agent.WRITE_TOOLS)
+        assert {x["tag"] for x in t.call("list_tags", {})["data"]} == {"os", "algorithm"}
+        assert t.call("get_post", {"post_id": 99}) == {"ok": False, "error": "99번 글이 없습니다"}
+    res = agent.run(conn, "1번 글 요약해줘", tools=MCPTools(*pg))  # LLM 없음 → 규칙: summary → get_post
+    assert res["kind"] == "summary" and res["tools_used"] == ["get_post"] and res["sources"][0]["id"] == 1
+    logged = conn.execute("SELECT tool, ok FROM tool_logs ORDER BY id").fetchall()  # 서버 프로세스가 같은 DB 에 남긴 로그
+    assert [tuple(r) for r in logged][-1] == ("get_post", True)

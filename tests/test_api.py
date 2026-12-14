@@ -8,8 +8,8 @@ from app import create_app
 
 
 @pytest.fixture
-def client(tmp_path):
-    return create_app(str(tmp_path / "test.db")).test_client()
+def client(pg):
+    return create_app(*pg).test_client()
 
 
 def make_post(client, **over):
@@ -60,7 +60,7 @@ def test_unknown_api_paths_return_json_errors(client):
 
 
 def test_agent_draft_is_validated_and_normalized(client, monkeypatch):
-    monkeypatch.setattr(agent, "run", lambda conn, message, draft, allow_write=False: {"answer": "", "draft": draft})
+    monkeypatch.setattr(agent, "run", lambda conn, message, draft, allow_write=False, tools=None: {"answer": "", "draft": draft})
     r = client.post("/api/agent/run", json={"message": "점검", "draft": {"title": " 제목 ", "body": "본문", "tags": ["OS", " OS"]}})
     assert r.get_json()["draft"] == {"title": "제목", "body": "본문", "tags": ["OS"]}
     assert client.post("/api/agent/run", json={"message": "질문"}).get_json()["draft"] is None
@@ -104,9 +104,9 @@ def test_llm_failure_is_502_not_500(client, monkeypatch):
     assert r.status_code == 502 and "error" in r.get_json()
 
 
-def test_admin_token_guards_writes_when_set(tmp_path, monkeypatch):
+def test_admin_token_guards_writes_when_set(pg, monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "secret")
-    c = create_app(str(tmp_path / "t.db")).test_client()
+    c = create_app(*pg).test_client()
     assert make_post(c).status_code == 401
     ok = c.post("/api/posts", json={"title": "t", "body": "b", "author": "a"}, headers={"X-Admin-Token": "secret"})
     assert ok.status_code == 201

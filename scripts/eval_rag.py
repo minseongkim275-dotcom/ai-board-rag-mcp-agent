@@ -7,13 +7,12 @@ python scripts/eval_rag.py --grid     # 청크 크기별 recall@k 비교 (설정
 2단계 검색 채점: 질문마다 찾아야 하는 글을 미리 적어 두고 recall@k (정답 글이 상위 k개 글 안에 있나)
 3단계 근거 지키기: 답의 출처가 실제로 검색된 글인지, 관련 글이 없는 질문에 "근거가 부족"하다고 답하는지
 
-평가는 seed 로 만든 eval.db 에서 한다 (board.db 와 분리, 임베딩 캐시는 eval.db 안에 남아 다음 실행이 빠르다).
+평가는 같은 Postgres 의 eval 스키마에서 한다 (게시판 데이터와 분리, 임베딩 캐시는 eval 스키마에 남아 다음 실행이 빠르다).
 """
 import sys
 import time
 from pathlib import Path
 
-import numpy as np
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,7 +21,7 @@ import db
 import seed
 from ai import rag
 
-EVAL_DB = "eval.db"
+EVAL_SCHEMA = "eval"
 
 # (질문, 정답 글 제목에 들어 있는 말들). 빈 목록 = 게시판에 관련 글이 없음 → "근거 부족"이 정답
 CASES = [
@@ -48,15 +47,14 @@ CASES = [
 
 
 def open_eval_db():
-    """seed 그대로의 eval.db. 글이 바뀌었으면 다시 넣는다 (임베딩 캐시는 그대로 둔다)."""
-    conn = db.connect(EVAL_DB)
+    """seed 그대로의 eval 스키마. 글이 바뀌었으면 다시 넣는다 (임베딩 캐시는 그대로 둔다)."""
+    conn = db.connect(schema=EVAL_SCHEMA)
     posts = seed.load_all()
     have = [r[0] for r in conn.execute("SELECT title FROM posts ORDER BY id")]
     if have != [p["title"] for p in posts] or conn.execute("SELECT COUNT(*) FROM comments").fetchone()[0] != sum(
             len(p["comments"]) for p in posts):
         conn.execute("DELETE FROM comments")
         conn.execute("DELETE FROM posts")
-        conn.commit()
         seed.insert(conn, posts)
     return conn
 
@@ -64,7 +62,7 @@ def open_eval_db():
 def expected_ids(conn, wants):
     ids = set()
     for w in wants:
-        found = [r[0] for r in conn.execute("SELECT id FROM posts WHERE title LIKE ?", (f"%{w}%",))]
+        found = [r[0] for r in conn.execute("SELECT id FROM posts WHERE title LIKE %s", (f"%{w}%",))]
         assert found, f"정답 글을 찾을 수 없습니다: {w}"
         ids |= set(found)
     return ids
@@ -86,9 +84,9 @@ def stage1(conn):
     expect = sum(len(rag.doc_chunks(d)) for d in docs)
     stored = conn.execute("SELECT COUNT(*) FROM rag_chunks").fetchone()[0]
     print(f"  글 {len(docs)}개 → 조각 예상 {expect}개, 저장 {stored}개 {'OK' if expect == stored else 'X'}")
-    for r in conn.execute("SELECT r.post_id, p.title, r.idx, r.text, length(r.vec) AS n FROM rag_chunks r "
+    for r in conn.execute("SELECT r.post_id, p.title, r.idx, r.text, vector_dims(r.vec) AS n FROM rag_chunks r "
                           "JOIN posts p ON p.id = r.post_id ORDER BY random() LIMIT 3"):
-        print(f"  #{r['post_id']} [{r['title'][:24]}] 조각 {r['idx']}: 차원 {r['n'] // 4}, 원문 {r['text'][:40]!r}")
+        print(f"  #{r['post_id']} [{r['title'][:24]}] 조각 {r['idx']}: 차원 {r['n']}, 원문 {r['text'][:40]!r}")
     v = rag.embed(["프로세스와 스레드의 차이", "프로세스와 스레드의 차이"])  # 캐시 없이 두 번
     cos = float(v[0] @ v[1])
     print(f"  같은 문장 두 번 임베딩 코사인 {cos:.4f} {'OK' if cos > 0.99 else 'X'}")
@@ -168,4 +166,4 @@ if __name__ == "__main__":
     if "--no-llm" not in sys.argv:
         stage3(conn)
     print(f"\n설정: CHUNK_SIZE={rag.CHUNK_SIZE}, OVERLAP={rag.OVERLAP}, TOP_K={rag.TOP_K}, MIN_SCORE={rag.MIN_SCORE}, "
-          f"임베딩 차원 {np.frombuffer(conn.execute('SELECT vec FROM rag_chunks LIMIT 1').fetchone()[0], np.float32).size}")
+          f"임베딩 차원 {conn.execute('SELECT vector_dims(vec) FROM rag_chunks LIMIT 1').fetchone()[0]}")
