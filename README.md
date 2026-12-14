@@ -40,8 +40,8 @@ python mcp_server.py          # MCP 서버 (stdio). 확인: npx @modelcontextpro
 - [x] 글 속 그림: 가져올 때 `static/img/notes/` 로 복사
 - [x] 프로필 홈 (소개 · 경력 · 수상 · 프로젝트 · 기술 · 대표 글). 과제 범위 밖 추가 화면
 - [x] RAG (`ai/rag.py`) + 평가 스크립트 (`scripts/eval_rag.py`)
-- [x] MCP tools 5개 (데이터만 반환) + 입력 검증 · 오류 응답 · 호출 로그 (`ai/mcp_tools.py`), MCP 서버 (`mcp_server.py`)
-- [x] Agent: 요청 유형 5개, 최대 5단계, 같은 tool + 같은 입력 반복 금지, 실행 로그 (`ai/agent.py`)
+- [x] MCP tools 6개 (읽기 5 + 글 저장 1, 생성 AI 없음) + 입력 검증 · 오류 응답 · 호출 로그 (`ai/mcp_tools.py`), MCP 서버 (`mcp_server.py`)
+- [x] Agent: 요청 유형 6개 ("글 써줘" 포함), 최대 5단계, 같은 tool + 같은 입력 반복 금지, 실행 로그 (`ai/agent.py`)
 - [x] 통합 시나리오: 글쓰기 화면의 "AI로 점검"
 - [x] 테스트 질문 5개와 결과 (RAG)
 - [ ] 나머지 제출용 섹션 채우기
@@ -89,7 +89,7 @@ AI 호출이 실패하면 502. Agent 는 LLM 이 안 돼도 기본 순서로 too
 - 3단계 답변 확인: 18/18 (출처가 모두 검색 결과 안 + 정답 글 포함, 무관 질문 4개는 모두 근거 부족).
 
 ## MCP tool 목록
-`ai/mcp_tools.py` 의 함수 5개가 tool 이다. Agent 는 함수를 바로 부르고, `mcp_server.py` 는 같은 함수를 MCP(stdio)로 내보낸다.
+`ai/mcp_tools.py` 의 함수 6개가 tool 이다 (읽기 5개 + 쓰기 `create_post`). Agent 는 함수를 바로 부르고, `mcp_server.py` 는 같은 함수를 MCP(stdio)로 내보낸다.
 
 **설계 원칙: tool 은 사실(데이터)만 돌려주고, 요약 · 답 · 추천 같은 판단과 글쓰기는 부른 쪽 AI(Agent, MCP 클라이언트)가 한다.**
 처음에는 `summarize_thread` · `suggest_tags` · `rag_ask` 가 tool 안에서 생성 모델을 불렀는데, 그러면 tool 안 LLM 이 쓴 글을 Agent LLM 이 다시 쓰는
@@ -106,6 +106,7 @@ AI 호출이 실패하면 502. Agent 는 LLM 이 안 돼도 기본 순서로 too
 | `search_chunks` | query, k | RAG 검색: 의미가 가까운 글 조각 + 유사도. 0.47 미만은 빼서 빈 배열 = 근거 없음 | query 1000자 이하, k 1~10 |
 | `detect_duplicate` | title, body | RAG 검색으로 비슷한 글 후보와 중복 여부 | 비어 있지 않은 문자열, title 200자 · body 20000자 이하 |
 | `list_tags` | limit | 게시판에서 쓰는 태그와 글 수 (많이 쓴 순). 태그 추천 때 기존 태그를 우선하는 재료 | limit 1~200 |
+| `create_post` | title, body, tags | 부른 쪽 AI 가 쓴 글을 저장만 한다 (작성자 "AI 도우미"). 인덱스는 다음 검색 때 자동 반영 | 웹 글쓰기와 같은 길이 제한, 태그 30자 · 최대 10개 |
 
 AI 사용: `search_posts` · `get_post` · `list_tags` 는 SQLite 만, `search_chunks` · `detect_duplicate` 는 임베딩(질문을 벡터로) + numpy 코사인. 생성 모델은 없다.
 
@@ -133,16 +134,20 @@ AI 사용: `search_posts` · `get_post` · `list_tags` 는 SQLite 만, `search_c
 | summary 요약 | 140번 글 댓글 요약해줘 | `get_post` (요약은 최종 답 LLM) |
 | duplicate 중복 확인 | 프로세스와 스레드 차이 글 이미 있어? | `detect_duplicate` |
 | writing 글쓰기 점검 | (글쓰기 화면 "AI로 점검") | `detect_duplicate` → (중복이면) `get_post` → `list_tags` |
+| compose 글 작성 | Git rebase 정리 글 써줘 | `search_chunks` → `list_tags` → (최종 답이 글을 씀) → `detect_duplicate` → `create_post` |
 
-- tool: MCP tool 5개 (데이터만). 최종 답 LLM 이 tool 결과 원문(검색 조각, 글 본문 · 댓글, 태그 목록)을 보고 답 · 요약 · 추천 제목 · 태그를
+- tool: 읽기 tool 5개 (데이터만). 최종 답 LLM 이 tool 결과 원문(검색 조각, 글 본문 · 댓글, 태그 목록)을 보고 답 · 요약 · 추천 제목 · 태그를
   **한 번에** 쓴다. 글을 언급하면 `[#번호]`, 출처는 답이 인용한 글만. 검색 조각이 하나도 없으면 최종 LLM 도 부르지 않고 "근거가 부족해 답하지 않겠습니다".
 - 질문하기 버튼(`/api/rag/ask`)은 Agent 없이 RAG 혼자 검색 → 답 생성까지 한다 (`ai/rag.py` 의 `ask`).
 - **반복 제한**: tool 호출은 최대 `MAX_STEPS = 5`. `(tool, 입력)` 을 집합에 넣어 같은 호출이 오면 막고, 남은 단계는 기본 순서로 넘긴다.
 - **실패 처리**: tool 은 예외 대신 `{ok:false, error}` 를 준다. 실패한 tool 과 이유는 LLM 답변과 상관없이 답 끝에 `실패한 tool: …` 으로 붙는다.
   분류 · 고르기 · 최종 답 LLM 이 실패해도 규칙 분류 → 기본 순서 → tool 결과로 만든 답으로 끝까지 간다 (테스트: LLM 없이 글쓰기 점검).
 - 글쓰기 점검은 LLM 이 일찍 끝내거나 딴 tool 로 새도 중복 확인 · (중복 글 확인) · 태그 목록을 채운다. 초안이 있으면 `title`/`body` 는 LLM 이 옮겨 적지 않고 초안을 그대로 넣는다.
+- **글 작성 (compose)**: 최종 답 LLM 이 제목 · 본문 · 태그를 쓰고, 게시는 **코드 규칙**이 정한다.
+  쓴 글로 `detect_duplicate` → 중복이면 올리지 않고 그 글에 댓글을 권함 → 쓰기 권한(배포 서버는 `ADMIN_TOKEN`, 글쓰기 API 와 같은 규칙)이 없으면 초안만 → 둘 다 통과하면 `create_post`.
+  `create_post` 는 Agent 가 계획 단계에서 고를 수 있는 목록에 없다 (LLM 이 엉뚱한 요청에서 글을 올리지 못하게. 테스트로 확인).
 - **실행 로그**: `agent_runs` 테이블에 요청, 유형, 단계별 (tool, 입력, 왜, 성공 여부, 결과 또는 오류), tools_used, 답, 걸린 ms.
-- 응답: `{answer, kind, tools_used, sources, steps, suggestion(글쓰기만)}`. 화면은 답, 제안, 관련 글, "요청 유형 · 사용한 tool: a → b" 를 보여 준다.
+- 응답: `{answer, kind, tools_used, sources, steps, suggestion(글쓰기만), publish(글 작성만: posted, post, reason, 초안)}`. 화면은 답, 제안, 관련 글, "요청 유형 · 사용한 tool: a → b" 를 보여 준다.
 
 ## 통합 시나리오 실행 결과
 글쓰기 화면 `/notes/new` 에서 제목 "스레드 문맥 교환 질문", 본문 "프로세스와 스레드 차이를 공부했는데 문맥 교환 비용이 아직 헷갈립니다. 스레드끼리는 왜 싸죠?" → "AI로 점검"

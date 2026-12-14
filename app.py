@@ -262,7 +262,10 @@ def create_app(db_path=None):
                 raise ValueError("'draft'는 객체여야 합니다")
             # 저장할 때와 같은 규칙으로 검증/정리해서 agent 에는 항상 {title, body, tags} 모양으로 넘긴다
             draft = {"title": text_field(draft, "title", 200), "body": text_field(draft, "body", 20000), "tags": tag_list(draft)}
-        return jsonify(agent.run(conn(), text_field(data, "message", 2000), draft))
+        # "글 써줘" 로 실제 저장까지 하려면 글쓰기 API 와 같은 권한 규칙 (ADMIN_TOKEN 이 있으면 토큰 필요)
+        token = os.environ.get("ADMIN_TOKEN")
+        allow_write = not token or hmac.compare_digest(request.headers.get("X-Admin-Token", ""), token)
+        return jsonify(agent.run(conn(), text_field(data, "message", 2000), draft, allow_write))
 
     return app
 

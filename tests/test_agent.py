@@ -119,7 +119,8 @@ def test_writing_check_with_llm(conn, monkeypatch):
 
 
 @pytest.mark.parametrize("message, kind", [("3번 글 요약해줘", "summary"), ("이거 이미 있는 글이야?", "duplicate"),
-                                           ("OS 태그 글 목록 보여줘", "search"), ("문맥 교환이 뭐야", "question")])
+                                           ("OS 태그 글 목록 보여줘", "search"), ("문맥 교환이 뭐야", "question"),
+                                           ("Git rebase 정리 글 써줘", "compose")])
 def test_rule_classifier(message, kind):
     assert agent._classify_by_rule(message, None)["kind"] == kind
 
@@ -166,3 +167,57 @@ def test_log_failure_still_returns_answer(conn, monkeypatch):
 def test_long_message_fits_rag_limit_without_llm(conn, monkeypatch):
     res = agent.run(conn, "질문 " * 600)  # 1800자: API 는 받지만 search_chunks 는 1000자까지
     assert res["tools_used"] == ["search_chunks"] and "실패한 tool" not in res["answer"]
+
+
+GIT_POST = json.dumps({"answer": "Git rebase 글을 썼어요", "title": "Git rebase 와 merge",
+                       "body": "## rebase\n커밋을 새 베이스 위에 다시 쌓는다.\n## merge\n병합 커밋을 만든다.", "tags": ["git", "git"]})
+
+
+def posts(conn):
+    return conn.execute("SELECT COUNT(*) FROM posts").fetchone()[0]
+
+
+def test_compose_writes_then_checks_duplicate_then_posts(conn, monkeypatch):
+    script(monkeypatch, "compose", [], GIT_POST)  # LLM 이 바로 finish 해도 필수 단계(참고 자료 · 태그)는 채운다
+    res = agent.run(conn, "Git rebase 정리 글 써줘", allow_write=True)
+    assert res["tools_used"] == ["search_chunks", "list_tags", "detect_duplicate", "create_post"]
+    w = res["publish"]
+    assert w["posted"] and posts(conn) == 3 and f"[#{w['post']['id']}]" in res["answer"]
+    saved = db.get_post(conn, w["post"]["id"])
+    assert saved["author"] == "AI 도우미" and saved["tags"] == ["git"] and saved["body"].startswith("## rebase")
+    assert [s.get("why") for s in res["steps"][-2:]] == ["게시 전 중복 확인", "게시"]
+    assert "create_post" in last_run(conn)["tools_used"]
+
+
+def test_compose_without_permission_returns_draft_only(conn, monkeypatch):
+    script(monkeypatch, "compose", [], GIT_POST)
+    res = agent.run(conn, "Git 글 써줘")  # 기본값 allow_write=False
+    assert not res["publish"]["posted"] and "권한" in res["publish"]["reason"] and res["publish"]["body"]
+    assert posts(conn) == 2 and "create_post" not in res["tools_used"]
+
+
+def test_compose_duplicate_is_not_posted(conn, monkeypatch):
+    copy = json.dumps({"answer": "썼어요", "title": "스레드 문맥 교환", "body": "스레드는 주소 공간을 공유해서 문맥 교환이 싸다.", "tags": []})
+    script(monkeypatch, "compose", [], copy)
+    res = agent.run(conn, "스레드 글 써줘", allow_write=True)
+    assert not res["publish"]["posted"] and res["publish"]["comment_on"]["id"] == 1 and posts(conn) == 2
+
+
+def test_llm_cannot_choose_write_tool(conn, monkeypatch):
+    script(monkeypatch, "question", [{"tool": "create_post", "args": {"title": "x", "body": "y"}}])
+    res = agent.run(conn, "아무 질문", allow_write=True)
+    assert posts(conn) == 2 and any("없는 tool: create_post" in (s.get("error") or "") for s in res["steps"])
+
+
+def test_compose_without_llm_posts_nothing(conn):
+    res = agent.run(conn, "Git 글 써줘", allow_write=True)  # 분류는 규칙으로 compose, 글은 못 씀
+    assert res["kind"] == "compose" and not res["publish"]["posted"] and posts(conn) == 2
+
+
+def test_compose_route_follows_admin_token(client, monkeypatch):
+    script(monkeypatch, "compose", [], GIT_POST)
+    monkeypatch.setenv("ADMIN_TOKEN", "s3cret")
+    r = client.post("/api/agent/run", json={"message": "Git 글 써줘"}).get_json()
+    assert r["publish"]["posted"] is False
+    r = client.post("/api/agent/run", json={"message": "Git 글 써줘"}, headers={"X-Admin-Token": "s3cret"}).get_json()
+    assert r["publish"]["posted"] is True

@@ -60,7 +60,7 @@ def test_unknown_api_paths_return_json_errors(client):
 
 
 def test_agent_draft_is_validated_and_normalized(client, monkeypatch):
-    monkeypatch.setattr(agent, "run", lambda conn, message, draft: {"answer": "", "draft": draft})
+    monkeypatch.setattr(agent, "run", lambda conn, message, draft, allow_write=False: {"answer": "", "draft": draft})
     r = client.post("/api/agent/run", json={"message": "점검", "draft": {"title": " 제목 ", "body": "본문", "tags": ["OS", " OS"]}})
     assert r.get_json()["draft"] == {"title": "제목", "body": "본문", "tags": ["OS"]}
     assert client.post("/api/agent/run", json={"message": "질문"}).get_json()["draft"] is None

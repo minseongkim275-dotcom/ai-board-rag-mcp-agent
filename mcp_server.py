@@ -16,7 +16,7 @@ import db
 from ai import mcp_tools
 
 load_dotenv()
-server = MCPServer("ai-board", instructions="개발 학습 게시판의 글을 찾고, 읽고, 요약하고, 태그를 추천하고, 중복 글을 찾는 tool")
+server = MCPServer("ai-board", instructions="개발 학습 게시판의 글을 찾고 읽고 중복을 확인하는 tool 과, 네가 쓴 글을 올리는 create_post. 글을 올리기 전에 detect_duplicate 로 비슷한 글이 있는지 먼저 확인해라.")
 
 
 def _call(fn, *args):
@@ -56,6 +56,12 @@ def detect_duplicate(title: str, body: str):
 def list_tags(limit: int = 80):
     """게시판에서 쓰는 태그와 글 수 (많이 쓴 순)."""
     return _call(mcp_tools.list_tags, limit)
+
+
+@server.tool()
+def create_post(title: str, body: str, tags: list[str] | None = None):
+    """새 게시글을 올린다 (작성자는 'AI 도우미'). 내용은 네가 쓴다. 올리기 전에 detect_duplicate 로 중복을 확인해라."""
+    return _call(mcp_tools.create_post, title, body, tags)
 
 
 if __name__ == "__main__":
