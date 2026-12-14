@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS rag_chunks (
   vec vector NOT NULL,      -- pgvector, 길이 1 로 정규화. 검색은 vec <=> 질문벡터 (코사인 거리)
   PRIMARY KEY (post_id, idx)
 );
--- shortcut: 차원을 고정하지 않아(테스트는 64, 실제는 768) HNSW 인덱스 없이 전체 비교. 조각이 수만 개로 늘면 vector(768) + HNSW
+-- shortcut: 차원을 고정하지 않아(테스트는 64, 실제는 768) HNSW 인덱스 없이 전체 비교 (잰 값: 309조각 1.7ms, 1만 개 40ms, 3만 개 95ms).
+--   검색이 100ms 를 넘기 시작하면(조각 약 3만 개 = 글 4천 개쯤) vector(768) + HNSW (vector_cosine_ops). search() 의 SQL 은 그대로 인덱스를 탄다
 
 -- MCP tool 호출 로그 (ai/mcp_tools.py)
 CREATE TABLE IF NOT EXISTS tool_logs (
