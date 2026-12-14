@@ -2,6 +2,7 @@
 
 내 프로필 사이트 + 내가 쓴 글(TIL/회고/풀이) 게시판. 방문자가 질문하면 AI가 **내 글을 근거로** 답한다.
 설계와 API 계약은 [docs/DESIGN.md](docs/DESIGN.md)를 참고.
+실제 사용자 1000명 규모로 운영한다면 바꿀 설계는 [docs/OPERATIONS.md](docs/OPERATIONS.md)에 정리했다.
 
 ## 실행
 ```bash

@@ -51,4 +51,51 @@
     document.querySelectorAll("#projects [data-cat]").forEach((card) =>
       card.hidden = btn.dataset.filter !== "all" && card.dataset.cat !== btn.dataset.filter);
   });
+
+  // 홈 공책: 마우스를 올리면 펼치고(터치 · 키보드는 눌러서 펼치고 접는다), 마우스를 따라 살짝 기운다.
+  // 넘김 · 노드 움직임은 CSS 가 data-open 을 보고 한다. 여기서는 상태와 기울기만
+  const nb = document.querySelector(".nb-visual");
+  if (nb) {
+    const book = nb.querySelector(".nb-book"), hit = nb.querySelector(".nb-hit");
+    const lines = nb.querySelectorAll(".nb-lines line"), cards = nb.querySelectorAll(".nb-node .nb-card");
+    const cur = { x: 0, y: 0, o: 0 }, goal = { x: 0, y: 0, o: 0 };
+    let open = false, pointer = "mouse", raf = 0;
+    const draw = () => {
+      raf = 0;
+      let moving = false;
+      for (const k in cur) {
+        cur[k] += (goal[k] - cur[k]) * (reduce ? 1 : .12);
+        if (Math.abs(goal[k] - cur[k]) > .001) moving = true; else cur[k] = goal[k];
+      }
+      // 펼치면 조금 더 위에서 내려다본다: 펼친 면과 노드가 잘 보이게
+      book.style.transform = `rotateX(${56 - cur.o * 10 - cur.y * 4}deg) rotateZ(${-38 + cur.o * 8 + cur.x * 5}deg)`;
+      if (moving) raf = requestAnimationFrame(draw);
+    };
+    const kick = () => raf || (raf = requestAnimationFrame(draw));
+    const setOpen = (v) => {
+      if (v === open) return;
+      open = v;
+      nb.dataset.open = v;
+      hit.setAttribute("aria-expanded", v);
+      cards.forEach((c) => c.tabIndex = v ? 0 : -1);
+      goal.o = v ? 1 : 0;
+      kick();
+    };
+    nb.onpointermove = (e) => {
+      if (reduce || e.pointerType !== "mouse") return;
+      const r = nb.getBoundingClientRect();
+      goal.x = ((e.clientX - r.left) / r.width - .5) * 2;
+      goal.y = ((e.clientY - r.top) / r.height - .5) * 2;
+      kick();
+    };
+    nb.onpointerleave = () => { goal.x = goal.y = 0; setOpen(false); kick(); };
+    hit.onpointerdown = (e) => pointer = e.pointerType;
+    hit.onpointerenter = (e) => e.pointerType === "mouse" && setOpen(true);
+    hit.onclick = (e) => (e.detail === 0 || pointer !== "mouse") && setOpen(!open);
+    nb.addEventListener("focusout", (e) => nb.contains(e.relatedTarget) || setOpen(false));  // 펼친 카드로 Tab 이동은 유지
+    cards.forEach((c, i) => {
+      c.onpointerenter = () => lines[i]?.classList.add("hot");
+      c.onpointerleave = () => lines[i]?.classList.remove("hot");
+    });
+  }
 })();

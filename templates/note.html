@@ -2,20 +2,21 @@
 {% block title %}{{ post.title }} | 김민성{% endblock %}
 {% block description %}{{ post.body | plain | truncate(150) }}{% endblock %}
 {% block og_type %}article{% endblock %}
+{% block head %}{% if post.font == "serif" %}<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;700&display=swap">{% endif %}{% endblock %}
 {% block content %}
 <section class="page-head" style="padding-bottom:30px">
   <div class="deco blob" aria-hidden="true"></div>
-  <div class="wrap"><a class="more" href="/notes">← 학습 기록</a></div>
+  <div class="wrap read"><a class="more" href="/notes">← 학습 기록</a></div>
 </section>
 <section class="page-body">
-  <div class="wrap">
+  <div class="wrap read">
     <article class="article">
       <h1>{{ post.title }}</h1>
       <div class="meta">
         <span>{{ post.author }}</span><time datetime="{{ post.created_at }}">{{ post.created_at | date }}</time>
         {% if post.tags %}<span class="tags">{% for t in post.tags %}<a class="tag" href="/notes?tag={{ t | urlencode }}">#{{ t }}</a>{% endfor %}</span>{% endif %}
       </div>
-      <div class="prose">{{ post.body | md }}</div>
+      <div class="prose font-{{ post.font }}">{{ post.body | md }}</div>
     </article>
 
     <div class="article" style="margin-top:20px">

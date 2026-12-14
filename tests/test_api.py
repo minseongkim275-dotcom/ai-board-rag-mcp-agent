@@ -112,3 +112,48 @@ def test_admin_token_guards_writes_when_set(pg, monkeypatch):
     assert ok.status_code == 201
     assert c.post(f"/api/posts/{ok.get_json()['id']}/comments", json={"author": "a", "body": "b"}).status_code == 401
     assert c.get("/api/posts").status_code == 200
+
+
+def test_post_font_is_saved_and_validated(client):
+    post = make_post(client, font="serif").get_json()
+    assert post["font"] == "serif"
+    assert make_post(client).get_json()["font"] == "sans"  # 안 주면 기본 고딕
+    assert make_post(client, font="comic").status_code == 400
+    assert 'class="prose font-serif"' in client.get(f"/notes/{post['id']}").get_data(as_text=True)
+
+
+def test_upload_and_download_files(client):
+    import io
+    r = client.post("/api/files", data={"file": (io.BytesIO(b"\x89PNG fake"), "그림 1.png")})
+    assert r.status_code == 201
+    img = r.get_json()
+    assert img["image"] and img["name"] == "그림 1.png"
+    got = client.get(img["url"])
+    assert got.data == b"\x89PNG fake" and got.mimetype == "image/png"
+    assert "attachment" not in got.headers.get("Content-Disposition", "")  # 사진은 글 안에 바로 보인다
+    assert got.headers["X-Content-Type-Options"] == "nosniff"
+
+    pdf = client.post("/api/files", data={"file": (io.BytesIO(b"%PDF"), "../노트.pdf")}).get_json()
+    assert pdf["name"] == ".._노트.pdf" and not pdf["image"]  # 경로 구분자는 지운다
+    assert "attachment" in client.get(pdf["url"]).headers["Content-Disposition"]
+
+    for bad in [(io.BytesIO(b"<svg onload=x>"), "x.svg"), (io.BytesIO(b""), "빈.txt"), (io.BytesIO(b"x"), "noext")]:
+        assert client.post("/api/files", data={"file": bad}).status_code == 400
+    assert client.post("/api/files", data={}).status_code == 400
+    assert client.get("/files/999/x.png").status_code == 404
+    big = client.post("/api/files", data={"file": (io.BytesIO(b"x" * 2_000_000), "큰.png")})
+    assert big.status_code == 201  # 다른 요청의 1MB 제한과 달리 파일은 10MB 까지
+    assert client.post("/api/files", data={"file": (io.BytesIO(b"x" * 11_000_000), "너무큰.png")}).status_code == 413
+
+
+def test_upload_needs_token_when_set(pg, monkeypatch):
+    import io
+    monkeypatch.setenv("ADMIN_TOKEN", "secret")
+    c = create_app(*pg).test_client()
+    assert c.post("/api/files", data={"file": (io.BytesIO(b"x"), "a.txt")}).status_code == 401
+
+
+def test_preview_renders_like_note_page(client):
+    html = client.post("/api/preview", json={"body": "# 제목\n\n**굵게** <script>x</script>"}).get_json()["html"]
+    assert "<h2>제목</h2>" in html and "<strong>굵게</strong>" in html and "<script>" not in html
+    assert client.post("/api/preview", json={"body": ""}).status_code == 400

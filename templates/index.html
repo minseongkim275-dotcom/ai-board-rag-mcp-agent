@@ -17,7 +17,7 @@
   <div class="wrap hero-grid">
     <div class="hero-copy">
       <p class="eyebrow">FULL-STACK · SYSTEMS · AI</p>
-      <p class="hero-lead">C로 만든 DB부터 Flutter 앱까지, 직접 만들며 이해하는 풀스택 개발자<br><strong>김민성</strong>입니다.</p>
+      <p class="hero-lead">C로 만든 DB부터 Flutter 앱까지,<br>직접 만들며 이해하는 풀스택 개발자 <strong>김민성</strong>입니다.</p>
       <h1 class="hero-title" id="hero-title"><span>구현하며 이해하고,</span><span>숫자로 증명하다</span></h1>
       <div class="hero-cta">
         <a class="pill-btn btn-dark" href="#projects">프로젝트 보기</a>
@@ -26,30 +26,64 @@
         {% if SITE.resume %}<a class="pill-btn ghost" href="{{ SITE.resume }}" target="_blank" rel="noopener">이력서 PDF</a>{% endif %}
       </div>
     </div>
-    <div class="hero-cards">
-      <article class="glass-card">
-        <div class="glass-top">
-          <span class="check" aria-hidden="true">✓</span>
-          <small>외부 라이브러리 없이<br>C로 처음부터</small>
-          <strong>SYSTEMS</strong>
+    <div class="hero-notebook">
+      {# 공책: 마우스를 올리면(터치 · 키보드는 눌러서) 표지와 속지가 넘어가고 대표 글이 노드로 뜬다. 움직임은 site.js #}
+      {% set spots = [(18, 13), (64, 6), (86, 34), (84, 76), (46, 94), (13, 84)] %}{# 노드 자리: 시각 영역의 %, 선은 공책 가운데(50, 49)에서 #}
+      <div class="nb-visual" data-open="false">
+        <svg class="nb-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <defs><linearGradient id="nb-line" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="100"><stop offset="0" stop-color="#7293f3"/><stop offset="1" stop-color="#55caf4"/></linearGradient></defs>
+          {% for n in notebook %}{% set x, y = spots[loop.index0] %}<line style="--i:{{ loop.index0 }}" x1="50" y1="49" x2="{{ x }}" y2="{{ y }}" pathLength="1"/>{% endfor %}
+        </svg>
+        <div class="nb-float">
+          <div class="nb-persp">
+            <div class="nb-book" aria-hidden="true">
+              <div class="nb-shadow"></div>
+              <div class="nb-back"></div>
+              {% for k in range(4) %}<div class="nb-page" style="--k:{{ k }}"></div>{% endfor %}
+              <div class="nb-page nb-ruled nb-index">
+                <b>INDEX</b>
+                {% for n in notebook %}<span><i>{{ '%02d' % loop.index }}</i>{{ n.title }}</span>{% endfor %}
+              </div>
+              {% for i, k, a in [(1, 8, -176), (2, 7, -174), (3, 6, -172), (4, 5, -169)] %}
+              <div class="nb-leaf" style="--i:{{ i }};--k:{{ k }};--a:{{ a }}deg">
+                <div class="nb-sheet nb-ruled"></div>
+                <div class="nb-sheet nb-ruled nb-back-side">{% if i == 4 %}
+                  <div class="nb-note"><b>이 공책을 근거로 답합니다</b>글 {{ post_count }}편과 댓글을 AI가 읽고, 물어보면 해당 글을 찾아 근거와 함께 답해요.<br><u>Ask AI →</u></div>{% endif %}
+                </div>
+              </div>
+              {% endfor %}
+              <div class="nb-cover">
+                <div class="nb-face nb-front">
+                  <div class="nb-label"><small>STUDY NOTES</small><strong>minseong<span>.log</span></strong><em>크래프톤 정글 SW-AI 13기</em></div>
+                  <div class="nb-band"></div>
+                  <div class="nb-stamp">WEEK 1 — 14<br>{{ post_count }} NOTES</div>
+                </div>
+                <div class="nb-face nb-inner"></div>
+              </div>
+              {% for r in range(11) %}<span class="nb-coil" style="top:{{ 4 + r * 8.6 }}%"></span>{% endfor %}
+            </div>
+          </div>
         </div>
-        <div class="glass-links">
-          <a href="https://github.com/minseongkim275-dotcom/mini-dbms" target="_blank" rel="noopener">Mini-DBMS</a>
-          <a href="https://github.com/minseongkim275-dotcom/mini-redis" target="_blank" rel="noopener">Mini-Redis</a>
-          <a href="https://github.com/minseongkim275-dotcom/webserver" target="_blank" rel="noopener">Web Server</a>
-        </div>
-      </article>
-      <article class="glass-card">
-        <div class="glass-top ai">
-          <span class="check" aria-hidden="true">✓</span>
-          <small>제 글을 근거로<br>답하는 AI</small>
-          <strong>AI ASSIST</strong>
-        </div>
-        <div class="glass-links">
-          <a href="/notes">학습 기록 보기</a>
-          <a href="/ask">AI 도우미</a>
-        </div>
-      </article>
+        {% if notebook %}
+        <ul class="nb-nodes" aria-label="대표 학습 기록">
+          {% for n in notebook %}
+          {% set x, y = spots[loop.index0] %}<li class="nb-node" style="--i:{{ loop.index0 }};left:{{ x }}%;top:{{ y }}%;--dx:{{ ((50 - x) * 0.9) | round(1) }}cqw;--dy:{{ ((49 - y) * 0.9) | round(1) }}cqw">
+            <a class="nb-card" href="/notes/{{ n.id }}" tabindex="-1">
+              <span class="badge">{{ n.week }}</span><strong>{{ n.title }}</strong><span class="nb-sub">{{ n.sub }}</span>
+              <span class="nb-tags">{% for t in n.tags %}<span>#{{ t }}</span>{% endfor %}</span>
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        <p class="nb-hint" aria-hidden="true"><span class="nb-mouse">공책에 마우스를 올리면 펼쳐져요</span><span class="nb-touch">공책을 누르면 펼쳐져요</span></p>
+        <button class="nb-hit" type="button" aria-expanded="false" aria-label="공책 펼쳐서 대표 글 보기"></button>
+      </div>
+      {% if notebook %}
+      <ul class="nb-list" aria-label="대표 학습 기록">
+        {% for n in notebook %}<li><a class="nb-card" href="/notes/{{ n.id }}"><span class="badge">{{ n.week }}</span><strong>{{ n.title }}</strong><span class="nb-sub">{{ n.sub }}</span></a></li>{% endfor %}
+      </ul>
+      {% endif %}
     </div>
   </div>
   <a class="scroll-cue" href="#intro" aria-label="아래로 스크롤"><span></span></a>
@@ -227,7 +261,7 @@
       <article class="project" data-cat="ai">
         <span><span class="badge live">진행 중</span></span>
         <h3>AI 프로필 사이트</h3>
-        <p>지금 보고 계신 사이트. 학습 글을 RAG로 검색해 출처와 함께 답하고, 글쓰기 화면에서는 Agent가 MCP tool로 중복 글과 제목 · 태그를 점검합니다.</p>
+        <p>지금 보고 계신 사이트. 학습 글을 RAG로 검색해 출처와 함께 답하고, Agent가 MCP tool로 글을 찾고 요약하고 새 글 초안까지 씁니다.</p>
         <div><span class="tag">Flask</span><span class="tag">PostgreSQL · pgvector</span><span class="tag">RAG</span><span class="tag">MCP</span><span class="tag">Agent</span></div>
         <div class="links"><a href="/ask">AI에게 물어보기 →</a><a href="https://github.com/minseongkim275-dotcom/ai-board-rag-mcp-agent" target="_blank" rel="noopener">GitHub ↗</a></div>
       </article>

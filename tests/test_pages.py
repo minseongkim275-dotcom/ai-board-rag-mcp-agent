@@ -28,6 +28,12 @@ def test_home_to_note_to_ask(client):
     assert client.get("/ask?q=안녕").status_code == 200
 
 
+def test_home_notebook_shows_featured_notes(client):
+    p = make_post(client, title="mini-react 설명 노트", tags=["week11"])
+    home = client.get("/").get_data(as_text=True)
+    assert f'href="/notes/{p['id']}"' in home and "WEEK 11" in home and "리액트를 직접 만들며" in home
+
+
 def test_notes_filter_by_tag_and_query(client):
     make_post(client, title="가상 메모리", tags=["vm"])
     make_post(client, title="리액트 훅", tags=["react"])

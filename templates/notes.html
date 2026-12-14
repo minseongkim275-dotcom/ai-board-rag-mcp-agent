@@ -2,16 +2,14 @@
 {% block title %}학습 글{% for s, n, c in cats if s == cat %} · {{ n }}{% endfor %}{% if tag %} · #{{ tag }}{% endif %} | 김민성{% endblock %}
 {% block description %}크래프톤 정글에서 OS, DB, 네트워크, React, AI를 공부하고 구현하며 정리한 학습 글 {{ total }}편.{% endblock %}
 {% block content %}
-<section class="page-head">
+<section class="page-body notes-page">
   <div class="deco blob" aria-hidden="true"></div>
   <div class="wrap">
-    <p class="eyebrow">NOTES</p>
-    <h1>학습 기록</h1>
-    <p>크래프톤 정글에서 공부하고 구현하며 정리한 글입니다.</p>
-  </div>
-</section>
-<section class="page-body">
-  <div class="wrap">
+    <header class="notes-head">
+      <p class="eyebrow">NOTES</p>
+      <h1>학습 기록</h1>
+      <p>크래프톤 정글에서 공부하고 구현하며 정리한 글입니다.</p>
+    </header>
     <div class="toolbar">
       <form class="search" action="/notes" role="search">
         <input type="search" name="q" value="{{ q }}" placeholder="제목, 태그로 찾기" aria-label="글 검색">
@@ -43,4 +41,56 @@
     {% endif %}
   </div>
 </section>
+{# AI 챗봇: 오른쪽 아래 버튼을 누르면 펼쳐진다 (RAG). 자세한 질문 · Agent 는 /ask #}
+<button type="button" class="dock-fab" id="dock-fab" aria-expanded="false" aria-controls="ai-dock">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg><span>AI에게 묻기</span>
+</button>
+<aside class="ai-dock" id="ai-dock" aria-labelledby="dock-title" hidden>
+    <button type="button" class="dock-close" id="dock-close" aria-label="AI 챗봇 닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div class="dock-hello">
+      <span class="dock-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg></span>
+      <h2 id="dock-title">학습 기록 AI 도우미예요<br>무엇을 찾아드릴까요?</h2>
+      <p class="muted">글 {{ total }}편을 근거로 답하고, 참고한 글을 보여 줘요.</p>
+    </div>
+    <div class="dock-out" id="dock-out" aria-live="polite"></div>
+    <div class="dock-chips">
+      {% for ex in ["Pintos에서 priority donation은 어떻게 구현했나요?", "malloc 할당 방식별 점수 차이를 정리한 글을 찾아줘", "RAG에서 유사도 기준값은 어떻게 정했어?"] %}
+      <button type="button" class="dock-chip">{{ ex }}</button>
+      {% endfor %}
+    </div>
+    <form class="dock-form" id="dock-form">
+      <textarea name="q" rows="3" maxlength="1000" required placeholder="학습 기록에 물어보기" aria-label="학습 기록에 질문"></textarea>
+      <button type="submit" class="dock-send" aria-label="질문 보내기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+    </form>
+    <a class="more dock-more" href="/ask">Agent로 더 자세히 묻기 →</a>
+</aside>
+{% endblock %}
+{% block scripts %}
+<script src="/common.js"></script>
+<script>
+  (() => {
+    const form = document.getElementById("dock-form"), out = document.getElementById("dock-out"), q = form.q;
+    const dock = document.getElementById("ai-dock"), fab = document.getElementById("dock-fab");
+    const toggle = (open) => {
+      dock.hidden = !open;
+      fab.setAttribute("aria-expanded", open);
+      (open ? q : fab).focus();
+    };
+    fab.onclick = () => toggle(dock.hidden);
+    document.getElementById("dock-close").onclick = () => toggle(false);
+    dock.onkeydown = (e) => e.key === "Escape" && toggle(false);
+    document.querySelectorAll(".dock-chip").forEach((b) => b.onclick = () => { q.value = b.textContent.trim(); form.requestSubmit(); });
+    q.onkeydown = (e) => e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.preventDefault(), form.requestSubmit());
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const send = form.querySelector("button");
+      send.disabled = true;
+      out.replaceChildren(el("p", { className: "dock-q", textContent: q.value }), el("p", { className: "muted", textContent: "답변을 만들고 있어요..." }));
+      const box = el("div");
+      try { renderAI(box, await api("/api/rag/ask", { question: q.value })); } catch (err) { showError(box, err); }
+      out.lastChild.replaceWith(box);
+      send.disabled = false;
+    };
+  })();
+</script>
 {% endblock %}

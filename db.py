@@ -100,12 +100,21 @@ def all_posts_with_comments(conn):
     return [get_post(conn, i) for i in ids]
 
 
-def create_post(conn, title, body, author, tags, created_at=None):
+def create_post(conn, title, body, author, tags, created_at=None, font="sans"):
     new_id = conn.execute(
-        "INSERT INTO posts (title, body, author, tags, created_at) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-        (title, body, author, json.dumps(tags, ensure_ascii=False), created_at or now()),
+        "INSERT INTO posts (title, body, author, tags, created_at, font) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+        (title, body, author, json.dumps(tags, ensure_ascii=False), created_at or now(), font),
     ).fetchone()[0]
     return get_post(conn, new_id)
+
+
+def add_file(conn, name, mime, data):
+    return conn.execute("INSERT INTO files (name, mime, data, created_at) VALUES (%s, %s, %s, %s) RETURNING id",
+                        (name, mime, data, now())).fetchone()[0]
+
+
+def get_file(conn, file_id):
+    return conn.execute("SELECT name, mime, data FROM files WHERE id = %s", (file_id,)).fetchone()
 
 
 def add_comment(conn, post_id, author, body, created_at=None):

@@ -1,4 +1,5 @@
 import hmac
+import io
 import os
 import re
 import time
@@ -7,7 +8,7 @@ from collections import defaultdict, deque
 import markdown
 import nh3
 from dotenv import load_dotenv
-from flask import Flask, abort, g, jsonify, redirect, render_template, request, url_for
+from flask import Flask, abort, g, jsonify, redirect, render_template, request, send_file, url_for
 from markupsafe import Markup
 from werkzeug.exceptions import HTTPException
 
@@ -43,7 +44,22 @@ def category(p):
 
 
 FEATURED_NOTES = ["Pintos Virtual Memory 구현하기", "mini-react 설명 노트", "Reverse Proxy와 TLS"]
+# 홈 공책을 펼치면 뜨는 대표 글: (제목 일부, 보일 제목, 배지, 한 줄 설명, 태그). DB 에 없는 글은 건너뛴다
+NOTEBOOK_NOTES = [
+    ("x = *p 한 줄의 여정", "x = *p 한 줄의 여정", "WEEK 6", "주소 번역부터 malloc까지", ["가상메모리", "TLB"]),
+    ("같은 best fit, 다른 점수", "같은 best fit, 다른 점수", "WEEK 6", "정렬 리스트 vs 전체 탐색", ["malloc", "트레이드오프"]),
+    ("Pintos Threads 구현하기", "Pintos Threads 구현하기", "WEEK 7", "우선순위 기부까지의 회고", ["스레드", "WIL"]),
+    ("Pintos Virtual Memory 구현하기", "Pintos Virtual Memory", "WEEK 9~10", "페이지 폴트와 스왑", ["가상메모리", "스왑"]),
+    ("mini-react 설명 노트", "mini-react 설명 노트", "WEEK 11", "리액트를 직접 만들며", ["react"]),
+    ("AI 특강 (신경망·LLM)", "신경망 · LLM 특강 정리", "WEEK 14", "역전파부터 attention까지", ["llm", "attention"]),
+]
 AI_PATHS = ("/api/rag/ask", "/api/agent/run")
+FONTS = ("sans", "serif", "mono")  # 글쓰기 화면의 본문 글꼴: 고딕 · 명조 · 고정폭
+# 올릴 수 있는 파일: 확장자 → MIME. 사진만 화면에 바로 보여 주고 나머지는 내려받게 한다 (SVG · HTML 은 스크립트가 들어갈 수 있어 뺀다)
+IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
+FILE_TYPES = {**IMAGE_TYPES, "pdf": "application/pdf", "zip": "application/zip", "txt": "text/plain",
+              "md": "text/markdown", "c": "text/plain", "py": "text/plain", "csv": "text/csv"}
+MAX_FILE = 10 * 1024 * 1024
 
 
 def render_md(text):
@@ -147,7 +163,7 @@ def create_app(database_url=None, db_schema=None):
     def guards():
         # 1) ADMIN_TOKEN 이 설정된 서버(배포)에서는 글·댓글 쓰기에 토큰이 필요하다. 로컬에선 비워 두면 그대로 열림
         token = os.environ.get("ADMIN_TOKEN")
-        if (token and request.method == "POST" and request.path.startswith("/api/posts")
+        if (token and request.method == "POST" and request.path.startswith(("/api/posts", "/api/files"))
                 and not request.path.endswith("/summary")
                 and not hmac.compare_digest(request.headers.get("X-Admin-Token", ""), token)):
             return err("쓰기 권한이 없습니다", 401)
@@ -166,7 +182,10 @@ def create_app(database_url=None, db_schema=None):
     def home():
         posts = db.list_posts(conn())
         featured = [p for t in FEATURED_NOTES for p in posts if t in p["title"]][:3] or posts[:3]
-        return render_template("index.html", post_count=len(posts), featured=featured)
+        notebook = [{"id": p["id"], "title": t, "week": w, "sub": sub, "tags": tags}
+                    for m, t, w, sub, tags in NOTEBOOK_NOTES
+                    for p in [next((p for p in posts if m in p["title"]), None)] if p]
+        return render_template("index.html", post_count=len(posts), featured=featured, notebook=notebook)
 
     @app.get("/notes")
     def notes():
@@ -226,8 +245,42 @@ def create_app(database_url=None, db_schema=None):
             text_field(data, "body", 20000),
             text_field(data, "author", 50),
             tag_list(data),
+            font=font_field(data),
         )
         return jsonify(post), 201
+
+    def font_field(data):
+        font = data.get("font", "sans")
+        if font not in FONTS:
+            raise ValueError(f"'font'는 {', '.join(FONTS)} 중 하나여야 합니다")
+        return font
+
+    @app.post("/api/files")
+    def upload_file():
+        request.max_content_length = MAX_FILE + 64 * 1024  # 이 요청만 1MB 제한을 넘는다 (multipart 머리 여유)
+        f = request.files.get("file")
+        name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", (f.filename if f else "") or "").strip()[-100:]
+        ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        if ext not in FILE_TYPES:
+            raise ValueError(f"올릴 수 있는 파일: {', '.join(FILE_TYPES)}")
+        data = f.read()
+        if not data or len(data) > MAX_FILE:
+            raise ValueError("파일은 비어 있지 않고 10MB 이하여야 합니다")
+        file_id = db.add_file(conn(), name, FILE_TYPES[ext], data)
+        return jsonify(id=file_id, name=name, image=ext in IMAGE_TYPES, size=len(data),
+                       url=url_for("download_file", file_id=file_id, name=name)), 201
+
+    @app.get("/files/<int:file_id>/<path:name>")
+    def download_file(file_id, name):
+        f = db.get_file(conn(), file_id) or abort(404)
+        res = send_file(io.BytesIO(f["data"]), mimetype=f["mime"], download_name=f["name"], max_age=31536000,
+                        as_attachment=f["mime"] not in IMAGE_TYPES.values())
+        res.headers["X-Content-Type-Options"] = "nosniff"
+        return res
+
+    @app.post("/api/preview")
+    def preview():
+        return jsonify(html=str(render_md(text_field(json_body(), "body", 20000))))
 
     @app.post("/api/posts/<int:post_id>/comments")
     def add_comment(post_id):

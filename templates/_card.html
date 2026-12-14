@@ -1,8 +1,15 @@
 {% set pc = p | category %}
-<article class="note-card">
-  <a class="cat" href="/notes?cat={{ pc[0] }}">{{ pc[1] }}</a>
+<article class="note-card cv-{{ pc[0] }}" style="--seed:{{ p.id % 5 }}">
+  <header class="nc-head">
+    <span class="nc-avatar" aria-hidden="true">{{ p.author[:1] }}</span>
+    <span><b>{{ p.author }}</b><a class="cat" href="/notes?cat={{ pc[0] }}">{{ pc[1] }}</a></span>
+  </header>
+  <div class="nc-cover" aria-hidden="true"></div>
+  {% if p.tags %}<p class="tags">{% for t in p.tags[:3] %}<a class="tag" href="/notes?tag={{ t | urlencode }}">#{{ t }}</a>{% endfor %}</p>{% endif %}
   <h{{ hlevel | default(3) }}><a href="/notes/{{ p.id }}">{{ p.title }}</a></h{{ hlevel | default(3) }}>
   <p class="ex">{{ p.excerpt | plain | truncate(120) }}</p>
-  <footer><span>{{ p.author }}</span><time datetime="{{ p.created_at }}">{{ p.created_at | date }}</time>{% if p.comment_count %}<span>댓글 {{ p.comment_count }}</span>{% endif %}</footer>
-  {% if p.tags %}<p class="tags">{% for t in p.tags[:4] %}<a class="tag" href="/notes?tag={{ t | urlencode }}">#{{ t }}</a>{% endfor %}</p>{% endif %}
+  <footer>
+    <span><small>작성일</small><time datetime="{{ p.created_at }}">{{ p.created_at | date }}</time></span>
+    <span class="nc-comments" aria-label="댓글 {{ p.comment_count }}개"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>댓글 {{ p.comment_count }}</span>
+  </footer>
 </article>
